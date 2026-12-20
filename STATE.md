@@ -1,7 +1,7 @@
 # STATE.md: where the project stands
 
 Last updated: 2026-12-20 (evening). Update this file whenever you finish or start something.
-Tests: 52 passing (`.venv/bin/pytest -q`, about 2.5 min with Docker).
+Tests: 57 passing (`.venv/bin/pytest -q`, about 2.5 min with Docker).
 
 ## Environment
 - Machine: 8GB Apple Silicon Mac. Docker via Colima (2 CPU, 3GB). Colima does NOT auto-start after a reboot
@@ -38,8 +38,19 @@ Gemini flash 503s under load, so the lite model is its fallback. Gemini 3 tool c
 back (`extra_content`); handled in `llm._to_openai`. Model names come from the live `/models` list on 2026-12-20; they may change.
 Testbed state lives in a throwaway `SECAGENT_HOME` in the scratchpad; relink to rescan.
 
+## Test on a repo with no Dockerfile (2026-12-20, `videvelopers/Vulnerable-Flask-App`, 27 targets, local report only)
+A plain Flask repo with `requirements.txt` now gets a generated throwaway Dockerfile (`detect._flask_module`, Flask apps whose
+entry file is app/wsgi/main/server/run/application.py). Findings from this run, all fixed with tests:
+- `/query` SQLi was missed because it returns `{"result": [...]}`; the row counter now counts lists wrapped in objects.
+- The model's patch failed the gate (233 changed lines) because the file used CRLF and `apply_patch` rewrote every line; it now keeps line endings.
+- A sandbox failure (`SandboxError`) crashed `scan` with a traceback; it now prints `cannot run: <reason>`.
+Result: `/query` SQLi fixed and verified (2-line patch, local branch only). **Missed**: `/login` SQLi (the app returns 401 either way, so the
+row/status/error signals see nothing) and `/ping` command injection (it calls `os.system` and returns no output, so the arithmetic proof cannot show).
+Also tried and unsupported: `manuelz120/extremely-vulnerable-flask-app` (nginx+uwsgi, compose, DB seeding) and the user's own repos (no Docker, not web apps).
+
 ## Open
 - `we45/Vulnerable-Flask-App` model run (2026-12-20, Gemini chain, third-party code, scan finished 39/39): SQLi on `/search` **fixed and gate-verified** (local report + fix branch only, nothing pushed upstream). The 404-handler XSS stayed `unfixed` with no gate reason recorded (likely the loop ended before a verified patch); next step is to read that run's transcript. Slow: the Python 2.7 image rebuilds on every verify.
+- Blind SQLi/cmd-injection (no visible output) is not detected. Needs timing or out-of-band probes.
 - Anthropic and OpenCode backends not tested live (no Anthropic key yet; OpenCode free API returns 429).
 - The model once answered `no_vuln` on a flagged path-param SQLi (`/product/<name>`) when providers were failing; it was fixed on retry.
 

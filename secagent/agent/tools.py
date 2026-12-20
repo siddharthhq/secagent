@@ -52,6 +52,15 @@ def _sh(*args, cwd=None, timeout=120):
     return subprocess.run(args, cwd=cwd, capture_output=True, text=True, timeout=timeout)
 
 
+def replace_once(src: str, old: str, new: str):
+    """Replace the single occurrence of `old`, matching the file's line endings. Returns the new text, or the
+    occurrence count (int) when it is not exactly 1."""
+    if "\r\n" in src:
+        old, new = old.replace("\r\n", "\n").replace("\n", "\r\n"), new.replace("\r\n", "\n").replace("\n", "\r\n")
+    n = src.count(old)
+    return n if n != 1 else src.replace(old, new)
+
+
 class ToolBox:
     def __init__(self, repo: Path, spec, base_url: str):
         self.spec, self.base = spec, base_url
@@ -137,10 +146,13 @@ class ToolBox:
 
     def t_apply_patch(self, path, old_text, new_text):
         p = self._safe(path)
-        src = p.read_text()
-        if src.count(old_text) != 1:
-            return f"error: old_text occurs {src.count(old_text)} times (need exactly 1)"
-        p.write_text(src.replace(old_text, new_text))
+        with open(p, newline="") as f:  # keep the file's own line endings so the diff stays one small hunk
+            src = f.read()
+        out = replace_once(src, old_text, new_text)
+        if isinstance(out, int):
+            return f"error: old_text occurs {out} times (need exactly 1)"
+        with open(p, "w", newline="") as f:
+            f.write(out)
         return "patched. call verify_fix next."
 
     def t_verify_fix(self):

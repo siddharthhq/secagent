@@ -26,6 +26,10 @@ def _rows(r):
         d = r.json()
     except ValueError:
         return None
+    if isinstance(d, dict):  # {"result": [...]}, {"data": {"items": [...]}}: count rows in the lists it wraps
+        lists = [v for v in d.values() if isinstance(v, list)] + [x for v in d.values() if isinstance(v, dict)
+                                                                   for x in v.values() if isinstance(x, list)]
+        return sum(len(x) for x in lists) if lists else None
     return len(d) if isinstance(d, list) else None
 
 

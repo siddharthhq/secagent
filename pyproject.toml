@@ -1,0 +1,16 @@
+[project]
+name = "secagent"
+version = "0.0.1"
+description = "Background agent that proves vulnerabilities in a sandbox, fixes them and verifies the fix"
+readme = "README.md"
+requires-python = ">=3.10"
+dependencies = ["httpx", "pyyaml"]
+
+[project.scripts]
+secagent = "secagent.cli:main"
+
+[tool.setuptools]
+packages = ["secagent", "secagent.runner", "secagent.agent", "secagent.playbooks"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]

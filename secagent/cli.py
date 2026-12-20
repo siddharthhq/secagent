@@ -37,11 +37,11 @@ def cmd_scan(a):
         sys.exit(f"not linked: {a.name}")
     from . import scan
     from .agent import llm
-    from .runner import detect
+    from .runner import detect, sandbox
 
     try:
         out = scan.full_scan(a.name, complete=llm.complete)
-    except detect.Unsupported as e:
+    except (detect.Unsupported, sandbox.SandboxError) as e:
         sys.exit(f"{a.name}: cannot run: {e}")
     store.set_last_sha(a.name, out["sha"])
 

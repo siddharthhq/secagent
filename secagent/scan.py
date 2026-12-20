@@ -1,0 +1,169 @@
+"""Full-repo scan: enumerate routes -> checklist -> cheap deterministic probe -> LLM only to fix confirmed hits.
+
+Resumable: every item's status lives in SQLite, so a crash or a spent LLM budget picks up where it stopped.
+"""
+import json
+import subprocess
+import uuid
+from pathlib import Path
+
+from . import github, routes, store
+from .agent import llm, loop, report
+from .playbooks import REGISTRY
+from .playbooks.base import SEND_METHODS
+from .runner import detect, sandbox
+
+MAX_FIXES_PER_RUN = 3  # keeps free-tier LLM use bounded; leftover candidates resume on the next run
+
+
+def full_scan(name: str, complete=llm.complete, max_fixes: int = MAX_FIXES_PER_RUN, log=print,
+              files: set | None = None, enumerate_routes: bool = True,
+              checkout=None, sha: str | None = None, key: str | None = None) -> dict:
+    """files=None scans every route (initial attach); a set limits it to routes in those files, and a
+    {file: line ranges} dict (from github.changed_lines) to routes whose handler the diff actually touches.
+    enumerate_routes=False only resumes leftover work for this commit.
+
+    A change maps to a route if it falls inside the handler or inside a repo function the handler calls
+    (name-based call graph, see routes._deps).
+    """
+    r = store.get_repo(name)
+    is_pr = checkout is not None  # a PR checkout: report only, no branches, no pushes, no regression state
+    path = str(checkout) if is_pr else r["path"]
+    sha = sha or github.head_sha(path)
+    name_main, name = name, (key or name)
+
+    if enumerate_routes:
+        idor_cfg = detect.detect(path).idor
+        items = []
+        for x in routes.enumerate_routes(path):
+            method = next((m for m in SEND_METHODS if m in x["methods"]), None)  # never DELETE
+            if method is None or not _touched(x, files):
+                continue
+            for p in x["params"]:
+                loc = x["locations"].get(p, "query")
+                others = json.dumps({q: "secagent" for q in x["params"] if q != p})
+                ctx = (method, loc, others)
+                items += [(x["route"], p, pb, *ctx) for pb in ("sqli", "cmdi", "xss")]
+                if idor_cfg and p == idor_cfg.get("param", "id") and \
+                        sum(x["route"] in u.get("owns", {}) for u in idor_cfg["users"]) >= 2:
+                    items.append((x["route"], p, "idor", *ctx))
+        store.add_scan_items(name, sha, items)
+    done, total = store.progress(name, sha)
+    log(f"{name} @ {sha[:8]}: {total} route/param targets, {done} already done")
+
+    pending = store.items_with_status(name, sha, "pending")
+    if pending:
+        spec = detect.detect(path)  # raises Unsupported with a reason
+        tag = f"secagent-probe:{uuid.uuid4().hex[:8]}"
+        sandbox.build(path, spec, tag)
+        try:
+            with sandbox.run(tag, spec) as base:
+                for it in pending:
+                    if spec.reset and it["method"] != "GET":
+                        sandbox.reset(base)  # an earlier POST payload may have written data
+                    mod = REGISTRY[it["playbook"]]
+                    cfg = spec.idor if it["playbook"] == "idor" else None
+                    store.mark_item(name, sha, it["route"], it["param"], it["playbook"],
+                                    mod.probe(base, it["route"], it["param"], cfg, _ctx(it)))
+        finally:
+            subprocess.run(["docker", "rmi", "-f", tag], capture_output=True)
+
+    fixed = 0
+    known = {fp: branch for fp, _, branch in store.exploits(name_main)}
+    todo = []
+    for it in store.items_with_status(name, sha, "candidate"):
+        fp = report.fingerprint({"playbook": it["playbook"], "route": it["route"], "param": it["param"]})
+        if fp in known:  # already reported; do not spend the model on it again every commit
+            store.mark_item(name, sha, it["route"], it["param"], it["playbook"], "known", known[fp])
+        else:
+            todo.append(it)
+    for it in todo[:max_fixes]:
+        label = REGISTRY[it["playbook"]].LABEL
+        hint = (f"Deterministic probe flagged `{it['route']}` ({it['method']}, `{it['param']}` in the "
+                f"{it['loc']}) as likely vulnerable to "
+                f"{label}. Use run_playbook with playbook={it['playbook']} to confirm, then fix and verify.")
+        res = loop.run(path, complete=complete, hint=hint)
+        why = "; ".join((res.gate or {}).get("reasons", []))[:300] if res.status != "fixed" else ""
+        if res.status == "fixed":
+            out = report.publish(name, path, sha, res, make_branch=not is_pr)
+            fp = report.fingerprint(res.exploit)
+            if not is_pr:
+                store.save_exploit(name, fp, res.exploit, f"secagent/fix-{fp}")
+            pr = None if is_pr else _maybe_open_pr(r, fp, res, out, log)
+            store.mark_item(name, sha, it["route"], it["param"], it["playbook"], "fixed", pr or str(out or "duplicate"))
+            fixed += 1
+        elif res.status == "llm_error":
+            log("  model unavailable; will retry on the next run")  # item stays a candidate
+        else:
+            store.mark_item(name, sha, it["route"], it["param"], it["playbook"], res.status, why)
+        log(f"  {it['route']}?{it['param']}: {res.status}" + (f" ({why})" if why else ""))
+
+    done, total = store.progress(name, sha)
+    left = len(store.items_with_status(name, sha, "candidate"))
+    log(f"progress {done}/{total}; {fixed} fixed this run; {left} candidates waiting for next run")
+    return {"sha": sha, "done": done, "total": total, "fixed": fixed, "waiting": left}
+
+
+def _touched(route: dict, changed) -> bool:
+    """changed: None (everything), a set of file names, or {file: [(first, last)]} line ranges from a diff."""
+    if changed is None:
+        return True
+    if isinstance(changed, dict):
+        spans = [(route["file"], *route["lines"]), *route.get("deps", [])]
+        return any(a <= hi and b >= lo for f, lo, hi in spans for a, b in changed.get(f, []))
+    return route["file"] in changed
+
+
+def _ctx(it) -> dict:
+    return {"method": it["method"], "loc": it["loc"], "others": json.loads(it["others"] or "{}")}
+
+
+def _maybe_open_pr(r, fp, res, report_path, log):
+    """Only for repos linked with --open-prs, and only the first time (a report path means it is new)."""
+    if not (r["open_prs"] and report_path):
+        return None
+    try:
+        url = github.open_pr(Path(r["path"]), f"secagent/fix-{fp}", r["branch"],
+                             f"secagent: fix {REGISTRY[res.exploit['playbook']].LABEL} in {res.exploit['route']}",
+                             Path(report_path).read_text(), github.slug(r["source"]))
+    except Exception as e:  # a failed push must not lose the local report or stop the scan
+        log(f"  could not open PR: {type(e).__name__}: {str(e)[:200]}")
+        return None
+    log(f"  draft PR: {url}")
+    return url
+
+
+def replay_stored(name: str, log=print) -> list[str]:
+    """No-LLM regression check: replay every past exploit against the current checkout.
+
+    Exploitable AND its fix branch is merged -> regression (reported). Exploitable and fix not merged -> still
+    open, expected. Not exploitable -> fixed or gone.
+    """
+    stored = store.exploits(name)
+    if not stored:
+        return []
+    r = store.get_repo(name)
+    path, sha = r["path"], github.head_sha(r["path"])
+    spec = detect.detect(path)
+    tag = f"secagent-replay:{uuid.uuid4().hex[:8]}"
+    sandbox.build(path, spec, tag)
+    regressions = []
+    try:
+        with sandbox.run(tag, spec) as base:
+            for fp, exploit, branch in stored:
+                exploited = REGISTRY[exploit["playbook"]].replay(
+                    base, exploit, spec.idor if exploit["playbook"] == "idor" else None)["exploited"]
+                if exploited and github.is_merged(path, branch):
+                    regressions.append(fp)
+                    out = store.home() / "reports" / name
+                    out.mkdir(parents=True, exist_ok=True)
+                    (out / f"regression-{fp}-{sha[:8]}.md").write_text(
+                        f"# REGRESSION: {exploit['route']} is exploitable again at {sha[:8]}\n\n"
+                        f"The fix `{branch}` was merged, but the stored exploit works again "
+                        f"(payload `{exploit['payload']}`, param `{exploit['param']}`).\n")
+                    log(f"  REGRESSION {exploit['route']} ({fp}) at {sha[:8]}")
+                else:
+                    log(f"  replay {exploit['route']} ({fp}): {'open, fix not merged' if exploited else 'not exploitable'}")
+    finally:
+        subprocess.run(["docker", "rmi", "-f", tag], capture_output=True)
+    return regressions

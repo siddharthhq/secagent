@@ -1,0 +1,12 @@
+idor:
+  login: {route: /login, user_field: username, pass_field: password}
+  param: id
+  users:
+    - {username: alice, password: alicepw, owns: {"/note": ["1"]}}
+    - {username: bob, password: bobpw, owns: {"/note": ["2"]}}
+auth:
+  login:
+    route: /login
+    body: form
+    fields: {username: alice, password: alicepw}
+  token: "json:token"

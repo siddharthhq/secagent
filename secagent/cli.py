@@ -1,12 +1,18 @@
 import argparse
+import re
 import shutil
 import sys
 
-from . import github, store
+from . import __version__, github, store
+
+
+NAME_OK = re.compile(r"[A-Za-z0-9][A-Za-z0-9._-]{0,63}")
 
 
 def cmd_link(a):
     name = a.name or github.repo_name(a.source)
+    if not NAME_OK.fullmatch(name) or ".." in name:  # the name becomes a folder that link may delete and recreate
+        sys.exit(f"invalid repo name {name!r}: use letters, digits, dot, dash, underscore (pass --name)")
     if store.get_repo(name):
         sys.exit(f"already linked: {name}")
     dest = store.home() / "repos" / name
@@ -40,7 +46,10 @@ def cmd_scan(a):
     from .runner import detect, sandbox
 
     try:
-        out = scan.full_scan(a.name, complete=llm.complete)
+        with store.repo_lock(a.name):
+            out = scan.full_scan(a.name, complete=llm.complete, max_fixes=a.max_fixes)
+    except store.Busy:
+        sys.exit(f"{a.name}: another scan is already running")
     except (detect.Unsupported, sandbox.SandboxError) as e:
         sys.exit(f"{a.name}: cannot run: {e}")
     store.set_last_sha(a.name, out["sha"])
@@ -66,21 +75,33 @@ def cmd_status(a):
               f"last {str(r['last_sha'])[:8]}\tscanned {done}/{total}")
 
 
+def cmd_doctor(a):
+    from . import doctor
+    sys.exit(0 if doctor.run() else 1)
+
+
 def main(argv=None):
     p = argparse.ArgumentParser(prog="secagent")
+    p.add_argument("--version", action="version", version=f"secagent {__version__}")
     sub = p.add_subparsers(dest="cmd", required=True)
     s = sub.add_parser("link"); s.add_argument("source"); s.add_argument("--name")
     s.add_argument("--open-prs", action="store_true", help="push fixes and open DRAFT PRs on GitHub")
     s.add_argument("--watch-prs", action="store_true", help="also scan open pull requests (read-only on GitHub)")
     s.set_defaults(fn=cmd_link)
     s = sub.add_parser("unlink"); s.add_argument("name"); s.set_defaults(fn=cmd_unlink)
-    s = sub.add_parser("scan"); s.add_argument("name"); s.add_argument("--commit"); s.set_defaults(fn=cmd_scan)
+    s = sub.add_parser("scan"); s.add_argument("name"); s.add_argument("--commit")
+    s.add_argument("--max-fixes", type=int, default=3, help="stop after this many verified fixes (each costs model requests)")
+    s.set_defaults(fn=cmd_scan)
     s = sub.add_parser("status"); s.set_defaults(fn=cmd_status)
+    s = sub.add_parser("doctor", help="check that everything secagent needs is in place"); s.set_defaults(fn=cmd_doctor)
     s = sub.add_parser("daemon"); s.add_argument("action", choices=["run", "install", "uninstall"])
     s.add_argument("--interval", type=int, default=300); s.add_argument("--once", action="store_true")
     s.set_defaults(fn=cmd_daemon)
     a = p.parse_args(argv)
-    a.fn(a)
+    try:
+        a.fn(a)
+    except RuntimeError as e:  # git/gh/docker failures: say what happened, not a traceback
+        sys.exit(f"error: {e}")
 
 
 if __name__ == "__main__":

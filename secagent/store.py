@@ -1,3 +1,4 @@
+import contextlib
 """SQLite state: linked repos and SHA cursors. Findings tables arrive with the scan pipeline."""
 import os
 import sqlite3
@@ -8,6 +9,27 @@ def home() -> Path:
     p = Path(os.environ.get("SECAGENT_HOME", Path.home() / ".secagent"))
     p.mkdir(parents=True, exist_ok=True)
     return p
+
+
+class Busy(Exception):
+    """Another secagent process is already working on this repo."""
+
+
+@contextlib.contextmanager
+def repo_lock(name: str):
+    """One scan per repo at a time (daemon + manual scan would otherwise race on the same clone and checklist)."""
+    import fcntl
+    f = open(home() / f"lock-{name.replace('/', '_')}", "w")
+    try:
+        fcntl.flock(f, fcntl.LOCK_EX | fcntl.LOCK_NB)
+    except OSError:
+        f.close()
+        raise Busy(name)
+    try:
+        yield
+    finally:
+        fcntl.flock(f, fcntl.LOCK_UN)
+        f.close()
 
 
 def connect() -> sqlite3.Connection:

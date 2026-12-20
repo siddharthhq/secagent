@@ -4,7 +4,8 @@ A background agent that attacks your app in a sandbox, proves a vulnerability, w
 same attack to confirm the fix, and hands you a report plus a fix branch. It runs on your machine, so
 there is no server to pay for. You bring your own model keys.
 
-Status: proof of concept. See **Limits** below, `TODO.md` (backlog), `STATE.md` (current status) and `AGENTS.md` (rules for any model or agent working here).
+Status: alpha (0.1). It works end to end on the apps it has been tested on, but read **Limits** and review every patch.
+Project notes: `STATE.md` (current status), `TODO.md` (backlog), `AGENTS.md` (rules for contributors and coding agents), `SECURITY.md`.
 
 ## How it works
 1. **Link** a repo (a GitHub URL or a local path). It is cloned to `~/.secagent/repos/`.
@@ -18,28 +19,34 @@ Status: proof of concept. See **Limits** below, `TODO.md` (backlog), `STATE.md` 
 6. **Keeps watching** (daemon): new merges are scanned (only routes whose code changed), every past exploit
    is replayed with no model to catch regressions, and with `--watch-prs` open PRs are scanned too.
 
-Attacks: SQL injection, command injection, reflected XSS, IDOR (needs two test accounts, see below).
+Attacks: SQL injection, command injection, reflected XSS, IDOR (needs two test accounts, see below). SQL and command injection are
+also found blind, by timing (`sleep 3`), when the app prints nothing back (SQLi timing needs MySQL or Postgres).
 
-## Setup
+## Install
+Needs Python 3.10+, git, and Docker (on macOS use [Colima](https://github.com/abiosoft/colima): `brew install colima docker && colima start --cpu 2 --memory 3`).
 ```
-python3 -m venv .venv && .venv/bin/pip install -e .
-brew install colima docker && colima start --cpu 2 --memory 3     # any working `docker` is fine
-mkdir -p ~/.secagent && touch ~/.secagent/keys.env && chmod 600 ~/.secagent/keys.env
+pipx install "git+https://github.com/siddharthhq/secagent"      # or: pipx install secagent   (once it is on PyPI)
+pipx inject secagent anthropic                                  # only if you use an Anthropic key
+secagent doctor                                                 # checks everything and says how to fix it
 ```
-Put keys in `~/.secagent/keys.env` (no quotes, one per line; real environment variables override the file):
+Keys go in `~/.secagent/keys.env` (create it with `chmod 600`; no quotes, one per line; real environment variables override it).
+You need at least one. Providers are tried in this order and it falls through on rate limits or errors:
 ```
-ANTHROPIC_API_KEY=        # optional, tried first
-GEMINI_API_KEY=...                # free key from aistudio.google.com (optional)
-OPENROUTER_API_KEY=       # then this
-OPENCODE_API_KEY=         # then this
+ANTHROPIC_API_KEY=       # paid, best results
+GEMINI_API_KEY=          # free key: aistudio.google.com/apikey
+GROQ_API_KEY=            # free tier
+OPENROUTER_API_KEY=      # free models, about 50 requests/day
+OPENCODE_API_KEY=        # OpenCode Zen
 ```
-Free tiers are small (OpenRouter free is reported at about 50 requests/day), so a scan may need a few runs.
+Override a default model with `GEMINI_MODEL=`, `GROQ_MODEL=`, `OPENROUTER_MODEL=`, `ANTHROPIC_MODEL=`. Free tiers are small, so a big scan
+may need several runs; it resumes where it stopped. A scan costs model requests only for findings the probes already flagged.
 
 ## Use
 ```
 secagent link <github-url|path> [--open-prs] [--watch-prs]
-secagent scan <name>          # one scan now (resumes where it stopped)
+secagent scan <name> [--max-fixes 3]   # one scan now (resumes where it stopped)
 secagent status
+secagent doctor                # is this machine ready?
 secagent daemon run [--interval 300] [--once]
 secagent daemon install       # launchd service, starts at login and restarts on crash
 secagent unlink <name>
@@ -75,14 +82,17 @@ idor:                         # optional: two accounts enable the IDOR attack
 - Only attack code you own or are allowed to test.
 
 ## Limits
-- Routes are read for Flask, FastAPI and Express only (Express/FastAPI are unit-tested on sample code, not yet run on real apps), and the repo needs a plain Dockerfile (no Compose, no Django).
+- Routes are read for Flask, FastAPI and Express only (Express/FastAPI are tested on sample code and by reading real repos, not yet attacked live).
+  Not supported: Django, Docker Compose, apps needing a separate database container.
+- The repo needs a Dockerfile, except plain Flask apps (`requirements.txt` plus an `app.py`-style entry file), which get a generated one.
 - Apps that need a login need an `auth:` block (one test account); without it protected routes probe as clean.
-- Helper-to-route mapping is by function name, not import-aware, and Express handlers have none.
-- State reset restarts only the app container; a database in another container is not reset.
-- Patches are checked against the exploit, one normal request and your tests, not a full regression suite.
-  Always review the diff.
-- Free model tiers rate-limit and sometimes return malformed tool calls (retried once).
-- Not yet run live under launchd, and the GitHub PR path is tested with `git`/`gh` faked.
+- Not detected: blind SQL injection on SQLite or by boolean differences, login-bypass where the app answers the same either way, stored XSS,
+  anything that needs a multi-step flow.
+- Patches are checked against the exploit, one normal request and your tests, not a full regression suite. A patch that deletes the
+  dangerous call instead of fixing it is flagged low confidence, but a human must review every diff.
+- Helper-to-route mapping is by function name, not import-aware. State reset restarts only the app container.
+- Free model tiers rate-limit and sometimes return malformed tool calls (retried once, then the next provider).
+- Building a repo's Dockerfile runs its build steps on your Docker host, with network access at build time. Only link code you trust enough to build.
 
 ## Tests
-`.venv/bin/pytest -q` (the Docker-based tests are skipped if Docker is not running).
+`pip install -e ".[dev]" && pytest -q` (Docker tests are skipped if Docker is not running; no test calls a real model).

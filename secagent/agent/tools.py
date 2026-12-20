@@ -120,6 +120,8 @@ class ToolBox:
         return "\n".join(hits[:30]) or "no matches"
 
     def t_http_request(self, path, params=None):
+        if not path.startswith("/") or path.startswith("//"):  # "@host/x" would turn base+path into another host
+            return "error: path must start with a single /"
         r = httpx.get(self.base + path, params=params or {}, timeout=5)
         return f"status={r.status_code} body={r.text[:300]!r}"
 

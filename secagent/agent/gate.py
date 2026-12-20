@@ -10,6 +10,17 @@ def diff_stats(diff: str) -> tuple[int, int]:
     return files, changed
 
 
+# calls that are the usual sink of an injection bug; deleting one with no stand-in usually disables the feature
+SINKS = ("os.system", "os.popen", "subprocess", "execute(", "executemany(", "eval(", "exec(", "render_template_string")
+
+
+def removed_sinks(diff: str) -> list[str]:
+    """Sink calls the patch deletes without adding any call to the same sink."""
+    old = [l[1:] for l in diff.splitlines() if l.startswith("-") and not l.startswith("---")]
+    new = [l[1:] for l in diff.splitlines() if l.startswith("+") and not l.startswith("+++")]
+    return [s for s in SINKS if any(s in l for l in old) and not any(s in l for l in new)]
+
+
 def check(replay: dict, diff: str, tests: dict) -> dict:
     files, changed = diff_stats(diff)
     reasons = []
@@ -23,9 +34,10 @@ def check(replay: dict, diff: str, tests: dict) -> dict:
         reasons.append(f"patch touches {files} files (must be 1)")
     if changed > MAX_CHANGED_LINES:
         reasons.append(f"patch too large ({changed} changed lines, max {MAX_CHANGED_LINES})")
-    return {
-        "passed": not reasons,
-        "reasons": reasons,
-        # no tests means the fix is only proven against the exploit and one legit request
-        "confidence": "high" if tests["status"] == "passed" else "medium (no repo tests ran)",
-    }
+    removed = removed_sinks(diff)
+    warnings = [f"patch deletes `{s}` without replacing it: the feature may be disabled, check it works" for s in removed]
+    # no tests means the fix is only proven against the exploit and one legit request
+    confidence = "high" if tests["status"] == "passed" else "medium (no repo tests ran)"
+    if warnings:
+        confidence = "low (patch removes the vulnerable call, review that the feature still works)"
+    return {"passed": not reasons, "reasons": reasons, "warnings": warnings, "confidence": confidence}

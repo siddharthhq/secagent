@@ -224,4 +224,5 @@ def enumerate_routes(repo: Path) -> list[dict]:
                 out += _express_routes(rel, f.read_text())
         except (SyntaxError, UnicodeDecodeError, ValueError):
             continue
-    return _python_routes(py) + out
+    # a route not starting with "/" could turn base+route into a request to another host ("@evil.com/x")
+    return [r for r in _python_routes(py) + out if r["route"].startswith("/") and not r["route"].startswith("//")]

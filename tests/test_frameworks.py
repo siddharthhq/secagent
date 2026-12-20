@@ -121,3 +121,9 @@ def test_relogin_once_on_401_and_never_for_explicit_users(monkeypatch):
     base.set_auth(b, {"X": "stale"}, {})
     calls.clear()
     assert base.send(b, "/r", "p", "v").status_code == 401 and calls == ["stale"]
+
+
+def test_routes_that_could_redirect_requests_off_the_sandbox_are_dropped(tmp_path):
+    (tmp_path / "app.py").write_text("from flask import Flask\napp = Flask(__name__)\n"
+        "@app.get('@evil.com/x')\ndef a(): pass\n@app.get('//evil.com')\ndef b(): pass\n@app.get('/ok')\ndef c(): pass\n")
+    assert [r["route"] for r in routes.enumerate_routes(tmp_path)] == ["/ok"]

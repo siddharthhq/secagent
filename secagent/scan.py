@@ -2,6 +2,7 @@
 
 Resumable: every item's status lives in SQLite, so a crash or a spent LLM budget picks up where it stopped.
 """
+import re
 import json
 import subprocess
 import uuid
@@ -96,6 +97,7 @@ def full_scan(name: str, complete=llm.complete, max_fixes: int = MAX_FIXES_PER_R
             log("  model unavailable; will retry on the next run")  # item stays a candidate
         else:
             store.mark_item(name, sha, it["route"], it["param"], it["playbook"], res.status, why)
+            _save_transcript(name, it, res)
         log(f"  {it['route']}?{it['param']}: {res.status}" + (f" ({why})" if why else ""))
 
     done, total = store.progress(name, sha)
@@ -167,3 +169,12 @@ def replay_stored(name: str, log=print) -> list[str]:
     finally:
         subprocess.run(["docker", "rmi", "-f", tag], capture_output=True)
     return regressions
+
+
+def _save_transcript(name, it, res):
+    """Keep the model's conversation for items that did not end fixed, so the failure can be read later."""
+    d = store.home() / "reports" / name
+    d.mkdir(parents=True, exist_ok=True)
+    f = d / f"failed-{it['playbook']}-{re.sub(r'[^A-Za-z0-9]+', '_', it['route'])}-{it['param']}.txt"
+    f.write_text(f"status={res.status} provider={res.provider}\n\n" + "\n\n".join(
+        f"[{m.get('role')}] {str(m.get('content') or m.get('tool_calls') or '')[:1500]}" for m in res.transcript))

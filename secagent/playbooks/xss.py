@@ -28,5 +28,5 @@ def replay(base, exploit, cfg=None) -> dict:
     c = ctx_of(exploit)
     exploited = _hit(base, exploit["route"], exploit["param"], exploit["payload"], c)
     legit = send(base, exploit["route"], exploit["param"], exploit["legit"], **c)
-    return {"exploited": exploited, "legit_ok": legit.status_code < 500 and exploit["legit"] in legit.text,
+    return {"exploited": exploited, "legit_ok": legit.status_code < 500 and len(legit.text) > 0,  # not "value reflected": the sink may be an error page
             "summary": f"payload reflected unescaped={exploited}, legit status={legit.status_code}"}

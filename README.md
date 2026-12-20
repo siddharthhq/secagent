@@ -29,6 +29,7 @@ mkdir -p ~/.secagent && touch ~/.secagent/keys.env && chmod 600 ~/.secagent/keys
 Put keys in `~/.secagent/keys.env` (no quotes, one per line; real environment variables override the file):
 ```
 ANTHROPIC_API_KEY=        # optional, tried first
+GEMINI_API_KEY=...                # free key from aistudio.google.com (optional)
 OPENROUTER_API_KEY=       # then this
 OPENCODE_API_KEY=         # then this
 ```

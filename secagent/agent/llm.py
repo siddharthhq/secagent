@@ -37,8 +37,8 @@ def load_keys() -> dict:
             if "=" in line and not line.lstrip().startswith("#"):
                 k, v = line.split("=", 1)
                 keys[k.strip()] = v.strip().strip("\"'")
-    for k in ("ANTHROPIC_API_KEY", "OPENROUTER_API_KEY", "OPENCODE_API_KEY", "ANTHROPIC_MODEL",
-              "OPENROUTER_MODEL", "OPENCODE_MODEL"):
+    for k in ("ANTHROPIC_API_KEY", "OPENROUTER_API_KEY", "OPENCODE_API_KEY", "GEMINI_API_KEY", "GROQ_API_KEY",
+              "ANTHROPIC_MODEL", "OPENROUTER_MODEL", "OPENCODE_MODEL", "GEMINI_MODEL", "GROQ_MODEL"):
         if os.environ.get(k):
             keys[k] = os.environ[k]
     return keys
@@ -52,7 +52,8 @@ def _to_openai(messages):
         if m["role"] == "assistant" and m.get("tool_calls"):
             out.append({"role": "assistant", "content": m.get("content") or None, "tool_calls": [
                 {"id": c["id"], "type": "function",
-                 "function": {"name": c["name"], "arguments": json.dumps(c["args"])}}
+                 "function": {"name": c["name"], "arguments": json.dumps(c["args"])},
+                 **({"extra_content": c["extra"]} if c.get("extra") else {})}  # Gemini 3 thought_signature
                 for c in m["tool_calls"]]})
         else:
             out.append(m)
@@ -80,7 +81,8 @@ def _openai_complete(name, base, key, model, messages, tools, max_tokens):
             args = json.loads(c["function"]["arguments"] or "{}")
         except json.JSONDecodeError:
             raise FallThrough(f"{name}: model produced malformed tool arguments")
-        calls.append({"id": c["id"], "name": c["function"]["name"], "args": args})
+        calls.append({"id": c["id"], "name": c["function"]["name"], "args": args,
+                      **({"extra": c["extra_content"]} if c.get("extra_content") else {})})
     return Reply(msg.get("content") or "", calls, name, model)
 
 
@@ -151,6 +153,13 @@ def providers(keys):
     if keys.get("ANTHROPIC_API_KEY"):
         m = keys.get("ANTHROPIC_MODEL", "claude-opus-5-5")
         out.append(("anthropic", lambda ms, ts, mt: _anthropic_complete(keys["ANTHROPIC_API_KEY"], m, ms, ts, mt)))
+    # shortcut: default model names are from memory, not verified; override with GEMINI_MODEL / GROQ_MODEL in keys.env
+    for name, env, base, default in (("gemini", "GEMINI_API_KEY", "https://generativelanguage.googleapis.com/v1beta/openai", "gemini-flash-latest"),
+                                     ("gemini-lite", "GEMINI_API_KEY", "https://generativelanguage.googleapis.com/v1beta/openai", "gemini-flash-lite-latest"),
+                                     ("groq", "GROQ_API_KEY", "https://api.groq.com/openai/v1", "llama-3.3-70b-versatile")):
+        if keys.get(env):
+            out.append((name, lambda ms, ts, mt, n=name, e=env, b=base, d=default: _openai_complete(
+                n, b, keys[e], keys.get(n.upper().replace("-", "_") + "_MODEL", d), ms, ts, mt)))
     if keys.get("OPENROUTER_API_KEY"):
         m = keys.get("OPENROUTER_MODEL", "openrouter/free")
         out.append(("openrouter", lambda ms, ts, mt: _openai_complete(

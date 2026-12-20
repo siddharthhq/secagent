@@ -64,7 +64,11 @@ def tick(complete=llm.complete, say=log.info) -> dict:
     results = {}
     for r in store.list_repos():
         try:
-            results[r["name"]] = tick_repo(r["name"], complete, say)
+            with store.repo_lock(r["name"]):
+                results[r["name"]] = tick_repo(r["name"], complete, say)
+        except store.Busy:
+            results[r["name"]] = "busy"
+            say(f"{r['name']}: another scan is running, skipping this round")
         except detect.Unsupported as e:
             results[r["name"]] = f"cannot run: {e}"
             say(f"{r['name']}: cannot run: {e}")

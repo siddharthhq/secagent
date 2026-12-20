@@ -16,7 +16,7 @@ def render(name: str, sha: str, res) -> str:
     e = res.exploit
     return f"""# Security finding: {REGISTRY[e['playbook']].LABEL} in `{e['route']}` ({name} @ {sha[:8]})
 
-**Status:** fixed and verified | **Model provider:** {res.provider} | **Confidence:** {res.gate['confidence']}
+**Status:** fixed and verified | **Model provider:** {res.provider} | **Confidence:** {res.gate['confidence']}{''.join(chr(10) + '> WARNING: ' + w for w in res.gate.get('warnings', []))}
 
 ## Exploit proof
 - Route: `{e['route']}`  parameter: `{e['param']}`

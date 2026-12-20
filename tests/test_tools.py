@@ -29,3 +29,11 @@ def test_search_code_finds_sinks_and_is_confined():
         assert b.dispatch("read_file", {"path": "../../etc/passwd"}).startswith("error")
     finally:
         b.cleanup()
+
+
+def test_http_request_tool_refuses_paths_that_change_the_host(tmp_path):
+    from secagent.agent.tools import ToolBox
+    box = ToolBox.__new__(ToolBox)
+    box.base = "http://127.0.0.1:1"
+    assert box.t_http_request("@evil.com/x").startswith("error")
+    assert box.t_http_request("//evil.com/x").startswith("error")

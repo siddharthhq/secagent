@@ -8,7 +8,7 @@ from pathlib import Path
 def _git(*args, cwd=None):
     r = subprocess.run(["git", *args], cwd=cwd, capture_output=True, text=True)
     if r.returncode != 0:
-        raise RuntimeError(f"git {args[0]} failed: {r.stderr.strip()}")
+        raise RuntimeError(f"git {next(a for a in args if not a.startswith('-') and '=' not in a)} failed: {r.stderr.strip()}")
     return r.stdout.strip()
 
 
@@ -18,7 +18,9 @@ def repo_name(source: str) -> str:
 
 
 def clone(source: str, dest: Path) -> None:
-    _git("clone", "--quiet", source, str(dest))
+    if source.startswith("-"):  # would be read by git as an option (e.g. --upload-pack=...)
+        raise RuntimeError(f"invalid repository source: {source!r}")
+    _git("-c", "protocol.ext.allow=never", "clone", "--quiet", "--", source, str(dest))
 
 
 def default_branch(path: Path) -> str:

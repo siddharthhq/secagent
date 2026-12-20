@@ -7,3 +7,5 @@ keys.env
 *.db
 .env
 graphify-out/
+dist/
+build/

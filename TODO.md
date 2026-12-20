@@ -1,6 +1,6 @@
 # secagent: status, open work, known limits
 
-Last updated: 2026-12-20. Tests: 59 (run `.venv/bin/pytest -q`; Docker tests skip if Docker is down).
+Last updated: 2026-12-20. Tests: 73 (run `.venv/bin/pytest -q`; Docker tests skip if Docker is down).
 
 ## Built and tested
 - CLI: link, unlink, scan, status, daemon (run, install, uninstall)

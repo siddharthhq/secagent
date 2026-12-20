@@ -1,7 +1,7 @@
 # STATE.md: where the project stands
 
 Last updated: 2026-12-20 (evening). Update this file whenever you finish or start something.
-Tests: 59 passing (`.venv/bin/pytest -q`, about 2.5 min with Docker).
+Tests: 73 passing (`.venv/bin/pytest -q`, about 2.5 min with Docker).
 
 ## Environment
 - Machine: 8GB Apple Silicon Mac. Docker via Colima (2 CPU, 3GB). Colima does NOT auto-start after a reboot
@@ -49,6 +49,14 @@ Result: `/query` SQLi fixed and verified (2-line patch, local branch only). **Mi
 removed the real `ping` call and returns a fake message**: the gate passes it (attack gone, route still answers) yet the feature is disabled.
 Known weakness: the gate cannot tell a safe fix from a removed feature. Humans must review every PR.
 Also tried and unsupported: `manuelz120/extremely-vulnerable-flask-app` (nginx+uwsgi, compose, DB seeding) and the user's own repos (no Docker, not web apps).
+
+## Productionisation pass (2026-12-21)
+Done: MIT license, pyproject metadata (wheel builds and installs in a clean venv, smoke-run link+scan with no keys), `secagent doctor`,
+`--version`, `--max-fixes`, per-repo scan lock, clean errors for git/docker failures, gate warns when a patch deletes the sink (low confidence),
+CI workflow, SECURITY/CONTRIBUTING/CHANGELOG, README rewritten for users. Security fixes found by reviewing own code: `link --name ../x` could
+delete an arbitrary folder, a source starting with `-` was parsed as a git option, `http_request` and route paths like `@evil.com/x` could send
+requests off the sandbox (SSRF). All fixed with tests.
+Not done: PyPI upload (needs the owner's PyPI account), making the repo public, a tagged release.
 
 ## Open
 - `we45/Vulnerable-Flask-App` model run (2026-12-20, Gemini chain, third-party code, scan finished 39/39): SQLi on `/search` **fixed and gate-verified** (local report + fix branch only, nothing pushed upstream). The 404-handler XSS stayed `unfixed` with no gate reason recorded (likely the loop ended before a verified patch); next step is to read that run's transcript. Slow: the Python 2.7 image rebuilds on every verify.

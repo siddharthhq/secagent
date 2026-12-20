@@ -1,16 +1,44 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
 [project]
 name = "secagent"
-version = "0.0.1"
-description = "Background agent that proves vulnerabilities in a sandbox, fixes them and verifies the fix"
+dynamic = ["version"]
+description = "Background agent that proves vulnerabilities in a Docker sandbox, fixes them, and verifies the fix"
 readme = "README.md"
+license = {text = "MIT"}
+authors = [{name = "siddharthhq"}]
 requires-python = ">=3.10"
 dependencies = ["httpx", "pyyaml"]
+keywords = ["security", "appsec", "vulnerability", "pentest", "autofix", "sandbox"]
+classifiers = [
+  "Development Status :: 3 - Alpha",
+  "Environment :: Console",
+  "Intended Audience :: Developers",
+  "License :: OSI Approved :: MIT License",
+  "Operating System :: MacOS",
+  "Operating System :: POSIX :: Linux",
+  "Programming Language :: Python :: 3",
+  "Topic :: Security",
+]
+
+[project.optional-dependencies]
+anthropic = ["anthropic"]
+dev = ["pytest", "build", "flask"]
+
+[project.urls]
+Homepage = "https://github.com/siddharthhq/secagent"
+Issues = "https://github.com/siddharthhq/secagent/issues"
 
 [project.scripts]
 secagent = "secagent.cli:main"
 
-[tool.setuptools]
-packages = ["secagent", "secagent.runner", "secagent.agent", "secagent.playbooks"]
+[tool.setuptools.dynamic]
+version = {attr = "secagent.__version__"}
+
+[tool.setuptools.packages.find]
+include = ["secagent*"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

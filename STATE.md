@@ -39,7 +39,7 @@ back (`extra_content`); handled in `llm._to_openai`. Model names come from the l
 Testbed state lives in a throwaway `SECAGENT_HOME` in the scratchpad; relink to rescan.
 
 ## Open
-- Run the model on the two `we45/Vulnerable-Flask-App` findings (recreate steps in TODO.md).
+- `we45/Vulnerable-Flask-App` model run (2026-12-20, Gemini chain, recreate steps in TODO.md): the 404-handler XSS came back `unfixed` (no gate reason recorded, so the loop likely ended before a verified patch), `/search` SQLi was still pending when the run was cut off. Slow: the Python 2.7 image rebuilds on every verify. Not yet solved; next step is to read that run's transcript for the XSS.
 - Anthropic and OpenCode backends not tested live (no Anthropic key yet; OpenCode free API returns 429).
 - The model once answered `no_vuln` on a flagged path-param SQLi (`/product/<name>`) when providers were failing; it was fixed on retry.
 

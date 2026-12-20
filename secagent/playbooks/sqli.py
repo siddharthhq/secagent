@@ -8,11 +8,15 @@ Every playbook module exposes: NAME, LABEL, PAYLOADS, make_exploit, probe, repla
 """
 import httpx
 
-from .base import ctx_of, send, with_ctx
+from .base import ctx_of, send, slower, with_ctx
 
 NAME, LABEL = "sqli", "SQL injection"
 BENIGN = "zz-no-such-user-zz"
 PAYLOADS = ["' OR '1'='1", "' OR 1=1 --", '" OR "1"="1', "'"]
+# blind: needs a database with a sleep function (MySQL SLEEP, Postgres pg_sleep).
+# shortcut: SQLite has none, so blind SQLi on SQLite apps is not detected; add boolean-based probes when needed.
+TIMED = ["' AND SLEEP(3)-- ", "' OR SLEEP(3)-- ", "1 AND SLEEP(3)", "'; SELECT pg_sleep(3)--", "1; SELECT pg_sleep(3)"]
+PAYLOADS += TIMED
 DEFAULT_PAYLOAD = PAYLOADS[0]
 SQL_ERRORS = ("sql", "sqlite", "syntax error", "psycopg", "mysql", "ora-0", "unterminated")
 
@@ -52,7 +56,10 @@ def probe(base: str, route: str, param: str, cfg=None, ctx=None) -> str:
         if b.status_code >= 500:
             return "skipped"
         for p in PAYLOADS:
-            if _signal(b, send(base, route, param, p, **c)):
+            if p in TIMED:
+                if slower(base, route, param, BENIGN, p, c):
+                    return "candidate"
+            elif _signal(b, send(base, route, param, p, **c)):
                 return "candidate"
         return "clean"
     except httpx.HTTPError:
@@ -62,6 +69,11 @@ def probe(base: str, route: str, param: str, cfg=None, ctx=None) -> str:
 def replay(base: str, exploit: dict, cfg=None) -> dict:
     """exploited=True means the vulnerability is present. legit_ok guards against 'fixes' that break the route."""
     c, r, p = ctx_of(exploit), exploit["route"], exploit["param"]
+    if exploit["payload"] in TIMED:
+        legit = send(base, r, p, exploit["legit"], **c)
+        hit = slower(base, r, p, BENIGN, exploit["payload"], c)
+        return {"exploited": hit, "legit_ok": legit.status_code < 400 and len(legit.text) > 0,
+                "summary": f"signal={'time' if hit else None}, legit={legit.status_code}"}
     b, a, legit = (send(base, r, p, v, **c) for v in (BENIGN, exploit["payload"], exploit["legit"]))
     sig = _signal(b, a)
     legit_rows = _rows(legit)

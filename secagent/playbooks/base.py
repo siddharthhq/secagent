@@ -1,3 +1,4 @@
+import time
 from urllib.parse import quote
 
 import httpx
@@ -28,6 +29,16 @@ def _relogin(base: str) -> bool:
 
 def set_auth(base: str, headers: dict, cookies: dict) -> None:
     _AUTH[base] = {"headers": headers, "cookies": cookies}
+
+
+def slower(base: str, route: str, param: str, benign: str, payload: str, c: dict, gap: float = 2.5) -> bool:
+    """Blind proof: the payload makes the app take `gap` seconds longer than a benign value, twice in a row.
+    Payloads ask for a 3s sleep and nothing else, so this is non-destructive."""
+    def took(v):
+        t = time.monotonic()
+        send(base, route, param, v, **c)
+        return time.monotonic() - t
+    return all(took(payload) - took(benign) >= gap for _ in range(2))
 
 
 def ctx_of(exploit: dict) -> dict:

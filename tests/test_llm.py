@@ -74,3 +74,14 @@ def test_rate_limit_is_not_retried(monkeypatch):
     with pytest.raises(RuntimeError):
         llm.complete([{"role": "user", "content": "x"}])
     assert n["calls"] == 1
+
+
+def test_gemini_and_groq_come_before_openrouter():
+    keys = {"GEMINI_API_KEY": "x", "GROQ_API_KEY": "y", "OPENROUTER_API_KEY": "z", "ANTHROPIC_API_KEY": "a"}
+    assert [n for n, _ in llm.providers(keys)] == ["anthropic", "gemini", "gemini-lite", "groq", "openrouter"]
+
+
+def test_extra_content_is_echoed_back_to_openai_compatible_providers():
+    call = {"id": "1", "name": "f", "args": {}, "extra": {"google": {"thought_signature": "sig"}}}
+    out = llm._to_openai([{"role": "assistant", "content": "", "tool_calls": [call]}])
+    assert out[0]["tool_calls"][0]["extra_content"] == {"google": {"thought_signature": "sig"}}

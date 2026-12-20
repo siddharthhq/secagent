@@ -1,7 +1,7 @@
 # STATE.md: where the project stands
 
 Last updated: 2026-12-20 (evening). Update this file whenever you finish or start something.
-Tests: 50 passing (`.venv/bin/pytest -q`, about 2.5 min with Docker).
+Tests: 52 passing (`.venv/bin/pytest -q`, about 2.5 min with Docker).
 
 ## Environment
 - Machine: 8GB Apple Silicon Mac. Docker via Colima (2 CPU, 3GB). Colima does NOT auto-start after a reboot
@@ -10,7 +10,7 @@ Tests: 50 passing (`.venv/bin/pytest -q`, about 2.5 min with Docker).
   `~/secagent/.venv/bin/python`; if the venv moves, re-run `secagent daemon install`. **No repos are linked, so it is idle.**
 - GitHub: `gh` is logged in as `siddharthhq` (confirmed by the user) with `repo` scope. `--open-prs` and `--watch-prs`
   use it (or `GITHUB_TOKEN`); neither has been run against real GitHub yet.
-- Keys: `~/.secagent/keys.env` has OpenRouter and OpenCode keys set. No Anthropic key. Never print them.
+- Keys: `~/.secagent/keys.env` has OpenRouter, OpenCode and Gemini keys set. No Anthropic key. Never print them.
 - `~/secagent` is a git repo with no commits (created as a side effect; harmless).
 
 ## Done and tested
@@ -30,13 +30,18 @@ launchd service, README, TODO.
   that exposed two FastAPI bugs (Annotated Depends, models imported from other files), now fixed with a test.
 - Earlier: real app `we45/Vulnerable-Flask-App` with an `auth:` block: probes found a SQLi on `/search` and an XSS in its 404 handler (no model fix yet).
 
-## Open (needs model quota)
-- Testbed items still pending: SQLi on `/user`, `/product/<name>`, `/api/orders` (the last once failed the gate with "legitimate request broke";
-  tools now reject a `legit_value` that fails on the unpatched app, untested live). OpenRouter free quota ran out; OpenCode free API returns 429
-  (its free allowance is tied to the OpenCode app). Add an Anthropic key to `~/.secagent/keys.env` (`ANTHROPIC_API_KEY=...`) or OpenRouter credit, then
-  `SECAGENT_HOME=<throwaway> secagent scan testbed` (testbed state lives in a throwaway home; relink if gone).
+## Testbed result (complete)
+All 31 targets on `siddharthhq/secagent-testbed` done: 7 findings (XSS, IDOR, cmdi, 4x SQLi) fixed and gate-verified, 7 draft PRs
+(#1-#7), none merged. Models used: OpenRouter free (PRs 1-4), Gemini (PRs 5-7). Provider chain is now
+Anthropic -> gemini (`gemini-flash-latest`) -> gemini-lite (`gemini-flash-lite-latest`) -> groq -> openrouter -> opencode.
+Gemini flash 503s under load, so the lite model is its fallback. Gemini 3 tool calls carry a `thought_signature` that must be echoed
+back (`extra_content`); handled in `llm._to_openai`. Model names come from the live `/models` list on 2026-12-20; they may change.
+Testbed state lives in a throwaway `SECAGENT_HOME` in the scratchpad; relink to rescan.
+
+## Open
 - Run the model on the two `we45/Vulnerable-Flask-App` findings (recreate steps in TODO.md).
-- Test the Anthropic and OpenCode backends live.
+- Anthropic and OpenCode backends not tested live (no Anthropic key yet; OpenCode free API returns 429).
+- The model once answered `no_vuln` on a flagged path-param SQLi (`/product/<name>`) when providers were failing; it was fixed on retry.
 
 ## Still unverified
 - Express/FastAPI apps actually booting in the sandbox and being attacked (extraction only so far)

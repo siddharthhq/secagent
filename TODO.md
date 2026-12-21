@@ -8,9 +8,9 @@ Plan context: portfolio/demo + real users, local zero-cost tool (see STATE.md "D
 - [ ] **SSRF playbook.** Sandbox has no egress: point the param at the sandbox's own health endpoint through the proxy as proof.
 - [ ] **Boolean-based blind SQLi** (works on SQLite) and **login-bypass SQLi** where the app answers 401 either way (AntonyNRM `/login` miss). `playbooks/sqli.py`.
 - [ ] **Django route extraction** (`urls.py` -> views). `routes.py`.
-- [ ] **OpenAPI/Swagger import** from the running app (`/openapi.json`, `/swagger.json`): route enumeration for any language, a big coverage win.
 - [ ] **Docker Compose repos.** Extend the no-egress network to several containers; state reset must cover the DB container. `runner/sandbox.py`, `runner/detect.py`.
-- [ ] **More static rules:** missing auth on admin-looking routes, CORS `*` with credentials, missing security headers, debug mode on, weak crypto (md5 passwords), pickle/yaml.load deserialization, `eval`, SSTI patterns.
+- [ ] **More static rules:** missing auth on admin-looking routes, missing security headers, `eval`, SSTI patterns. (CORS-wildcard-with-credentials, debug-mode-on, weak md5/sha1 password hashing, and unsafe pickle/yaml.load are done — `secagent/static/code.py`.)
+- [ ] Fix `unsafe-yaml-load`'s same-line-only `Loader=` check (`secagent/static/code.py`): a `yaml.load(...)` call wrapped across multiple lines is a false positive today.
 - [ ] **Dependency-bump fix PRs** (no model): rewrite the pin in requirements.txt/package.json to a fixed version OSV reports, draft PR.
 - [ ] **Reject or re-ask on sink deletion** when no safe replacement exists (careful: switching `render_template_string` to `render_template` is a legit fix; the current gate only warns).
 - [ ] Import-aware call graph; Express handler call graph.

@@ -1,8 +1,8 @@
 # STATE.md: where the project stands
 
-Last updated: 2026-12-21. Update this file whenever you finish or start something. Backlog is in `TODO.md`, rules in `AGENTS.md`.
+Last updated: 2026-12-22. Update this file whenever you finish or start something. Backlog is in `TODO.md`, rules in `AGENTS.md`.
 Release: **0.2.0**, public at github.com/siddharthhq/secagent (MIT), CI green (Ubuntu, Python 3.10 and 3.12, includes Docker tests).
-Tests: 105 (`.venv/bin/pytest -q`, about 7 min with Docker; non-Docker tests take seconds). Benchmark: 20/21 known vulns, 0 false positives.
+Tests: 115 (`.venv/bin/pytest -q`, about 7-8 min with Docker; non-Docker tests take seconds). Benchmark: 20/21 known vulns, 0 false positives (benchmark not re-run this session; route/static changes don't change its 6 pinned apps' expected findings).
 
 ## What it is
 Link a repo (or just `probe` a folder/URL) -> read routes -> attack the app in a no-egress Docker sandbox -> a model writes a minimal fix ->
@@ -13,8 +13,8 @@ sandbox or model. Local, bring-your-own-key, zero hosting cost. Detection is det
 - **Core**: CLI (`link unlink scan status daemon probe report doctor`, `--version`, `--max-fixes`), SQLite state, per-repo scan lock, clean errors.
 - **Sandbox**: internal Docker network + socat proxy (no egress, tested), resource limits, cap-drop, app restart before POST/PUT/PATCH probes, auto Dockerfile for plain Flask apps.
 - **Attacks (7 + blind)**: SQLi, command injection, reflected XSS, IDOR, path traversal, open redirect, JWT auth bypass (`alg: none` forgery of the real bearer token from `auth:`, one probe per route regardless of params; now reachable from the model's own `run_playbook` tool, not just the deterministic probe path — see below); SQLi/cmdi also found blind by timing (`sleep 3`; SQLi timing needs MySQL/Postgres, not SQLite).
-- **Static layer** (`secagent/static/`): masked secrets, Dockerfile misconfig rules, OSV advisories grouped per package, plus a connection-string-password rule. `probe --static-only`; works on non-web repos.
-- **Routes**: Flask, FastAPI (signature + pydantic, models across files, `Annotated[..., Depends()]`), Express (regex); inputs in query/form/JSON/path; handler line ranges and a name-based helper call graph.
+- **Static layer** (`secagent/static/`): masked secrets (plus a connection-string-password rule), Dockerfile misconfig rules, OSV advisories grouped per package, and (`secagent/static/code.py`) debug-mode-on, weak password hashing (md5/sha1 near a password-shaped word), unsafe deserialization (`pickle.load(s)` on non-literal input, `yaml.load` without a safe Loader), and CORS wildcard-origin-with-credentials. `probe --static-only`; works on non-web repos.
+- **Routes**: Flask, FastAPI (signature + pydantic, models across files, `Annotated[..., Depends()]`), Express (regex), plus OpenAPI 3.x / Swagger 2.0 spec files already in the repo (any language, no running app needed — route extraction happens before the sandbox exists, so this is spec-file import, not a live `/openapi.json` fetch); inputs in query/form/JSON/path; handler line ranges and a name-based helper call graph. Spec routes merge with source-derived ones, deduped by (route, method) with source winning. `$ref` resolution is one level (same-document only); spec line numbers are a best-effort text match, not real YAML/JSON source positions.
 - **Auth for protected routes**: `.secagent.yml` `auth:` block (register optional; token from header/cookie/JSON), auto re-login on 401.
 - **Agent**: bounded loop (8 steps), tools (paged read_file, search_code, http_request with host-escape guard, run_playbook — now including jwt, with route-level context seeded even for zero-param routes — apply_patch keeps CRLF, verify_fix). Gate: exploit fails, legit request works, repo tests pass, one file, 30 lines max; warns (low confidence) when a patch deletes the sink call.
 - **Secret redaction** (`secagent/redact.py`): `read_file`/`search_code` tool results are redacted (secret values only, not whole lines) before they ever enter a model message, sharing patterns with `static/secrets.py` via a common `find_in_line()` matcher. Does not cover multi-line PEM key bodies (comment in `static/secrets.py`).
@@ -33,6 +33,7 @@ sandbox or model. Local, bring-your-own-key, zero hosting cost. Detection is det
 - OSV against real requirements files; private/public detection against real GitHub; PR watching on real GitHub.
 
 ## Not verified / known weak spots
+- OpenAPI/Swagger route import and the 4 new static rules (`debug-mode-on`, `weak-password-hash`, `unsafe-pickle-load`/`unsafe-yaml-load`, `cors-wildcard-with-credentials`) are unit/fixture-tested only; neither has been run against a real-world repo yet. `yaml.load`'s safe-Loader check only looks at the call's own line, so a call wrapped across multiple lines would be a false positive (noted by the implementing agent, not yet fixed).
 - JWT playbook (`secagent/playbooks/jwt.py`) is verified only against its own fixture (`tests/fixtures/jwtapp`, Docker tests) and, as of this session, the agent fix loop (`tests/test_jwt_playbook.py::test_agent_fix_loop_can_reach_and_fix_the_jwt_playbook`, scripted model) — not a real app: alg=none forgery is the classic attack but no real vulnerable JWT app has been tried yet.
 - Secret redaction (`secagent/redact.py`) is unit-tested against the known secret shapes in `static/secrets.py`'s own rule set; it has not been tried against a real repo's worth of varied secret formats, and multi-line PEM key bodies are a known gap (comment in `static/secrets.py`).
 - Anthropic and OpenCode backends never run live (no Anthropic key; OpenCode free API returns 429, its free allowance is tied to the app).

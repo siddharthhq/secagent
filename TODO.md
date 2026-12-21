@@ -4,7 +4,6 @@ Done items live in `STATE.md`. Each item: what, why, where. Mark `[x]` and move 
 Plan context: portfolio/demo + real users, local zero-cost tool (see STATE.md "Decisions").
 
 ## 1. Next up (no model quota needed)
-- [ ] **JWT / auth bypass playbook.** `insecure_verify` pattern seen in we45 (`jwt.decode(verify=False)`, alg none). Forge a token, hit a protected route. `secagent/playbooks/`, needs `auth:` block.
 - [ ] **Stored XSS playbook** (write then read back); needs a write route + a read route pairing in `routes.py`/`scan._targets`.
 - [ ] **SSRF playbook.** Sandbox has no egress: point the param at the sandbox's own health endpoint through the proxy as proof.
 - [ ] **Boolean-based blind SQLi** (works on SQLite) and **login-bypass SQLi** where the app answers 401 either way (AntonyNRM `/login` miss). `playbooks/sqli.py`.

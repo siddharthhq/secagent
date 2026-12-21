@@ -107,6 +107,7 @@ def _targets(path, files=None) -> list[tuple]:
         method = next((m for m in SEND_METHODS if m in x["methods"]), None)  # never DELETE
         if method is None or not _touched(x, files):
             continue
+        items.append((x["route"], "_jwt", "jwt", method, "query", "{}", x["file"], x["lines"][0]))
         for p in x["params"]:
             loc = x["locations"].get(p, "query")
             others = json.dumps({q: "secagent" for q in x["params"] if q != p})

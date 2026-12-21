@@ -2,7 +2,7 @@
 
 Last updated: 2026-12-21. Update this file whenever you finish or start something. Backlog is in `TODO.md`, rules in `AGENTS.md`.
 Release: **0.2.0**, public at github.com/siddharthhq/secagent (MIT), CI green (Ubuntu, Python 3.10 and 3.12, includes Docker tests).
-Tests: 89 (`.venv/bin/pytest -q`, about 7 min with Docker; non-Docker tests take seconds). Benchmark: 20/21 known vulns, 0 false positives.
+Tests: 105 (`.venv/bin/pytest -q`, about 7 min with Docker; non-Docker tests take seconds). Benchmark: 20/21 known vulns, 0 false positives.
 
 ## What it is
 Link a repo (or just `probe` a folder/URL) -> read routes -> attack the app in a no-egress Docker sandbox -> a model writes a minimal fix ->
@@ -12,17 +12,19 @@ sandbox or model. Local, bring-your-own-key, zero hosting cost. Detection is det
 ## Done (all tested; most also verified on real apps or real GitHub)
 - **Core**: CLI (`link unlink scan status daemon probe report doctor`, `--version`, `--max-fixes`), SQLite state, per-repo scan lock, clean errors.
 - **Sandbox**: internal Docker network + socat proxy (no egress, tested), resource limits, cap-drop, app restart before POST/PUT/PATCH probes, auto Dockerfile for plain Flask apps.
-- **Attacks (7 + blind)**: SQLi, command injection, reflected XSS, IDOR, path traversal, open redirect, JWT auth bypass (`alg: none` forgery of the real bearer token from `auth:`, one probe per route regardless of params); SQLi/cmdi also found blind by timing (`sleep 3`; SQLi timing needs MySQL/Postgres, not SQLite).
-- **Static layer** (`secagent/static/`): masked secrets, Dockerfile misconfig rules, OSV advisories grouped per package. `probe --static-only`; works on non-web repos.
+- **Attacks (7 + blind)**: SQLi, command injection, reflected XSS, IDOR, path traversal, open redirect, JWT auth bypass (`alg: none` forgery of the real bearer token from `auth:`, one probe per route regardless of params; now reachable from the model's own `run_playbook` tool, not just the deterministic probe path — see below); SQLi/cmdi also found blind by timing (`sleep 3`; SQLi timing needs MySQL/Postgres, not SQLite).
+- **Static layer** (`secagent/static/`): masked secrets, Dockerfile misconfig rules, OSV advisories grouped per package, plus a connection-string-password rule. `probe --static-only`; works on non-web repos.
 - **Routes**: Flask, FastAPI (signature + pydantic, models across files, `Annotated[..., Depends()]`), Express (regex); inputs in query/form/JSON/path; handler line ranges and a name-based helper call graph.
 - **Auth for protected routes**: `.secagent.yml` `auth:` block (register optional; token from header/cookie/JSON), auto re-login on 401.
-- **Agent**: bounded loop (8 steps), tools (paged read_file, search_code, http_request with host-escape guard, run_playbook, apply_patch keeps CRLF, verify_fix). Gate: exploit fails, legit request works, repo tests pass, one file, 30 lines max; warns (low confidence) when a patch deletes the sink call.
+- **Agent**: bounded loop (8 steps), tools (paged read_file, search_code, http_request with host-escape guard, run_playbook — now including jwt, with route-level context seeded even for zero-param routes — apply_patch keeps CRLF, verify_fix). Gate: exploit fails, legit request works, repo tests pass, one file, 30 lines max; warns (low confidence) when a patch deletes the sink call.
+- **Secret redaction** (`secagent/redact.py`): `read_file`/`search_code` tool results are redacted (secret values only, not whole lines) before they ever enter a model message, sharing patterns with `static/secrets.py` via a common `find_in_line()` matcher. Does not cover multi-line PEM key bodies (comment in `static/secrets.py`).
 - **Providers**: Anthropic -> Gemini (flash) -> Gemini lite -> Groq -> OpenRouter -> OpenCode, fall-through on 429/5xx/malformed output; Gemini 3 `thought_signature` echoed back.
 - **Privacy guard**: private GitHub repos go to Anthropic only unless `allow_providers` in `.secagent.yml`.
 - **Daemon**: first-attach full scan, merge polling by SHA, line-scoped incremental scans, model-free regression replay, PR watching (report-only), launchd service (installed, idle).
 - **Outputs**: `.md` + `.patch` reports, local `secagent/fix-*` branch, opt-in draft PRs (never merges), HTML + SARIF export, failed-attempt transcripts in `reports/<repo>/failed-*.txt`.
 - **Delivery**: composite GitHub Action (`action.yml`, no key needed: PR comment + SARIF + HTML artifact), benchmark (`benchmarks/`), README/SECURITY/CONTRIBUTING/CHANGELOG, CI, wheel + GitHub release.
-- Security fixes from reviewing own code: `link --name ../x` deleted arbitrary folders, git option injection via source, SSRF via `@host` paths. All fixed with tests.
+- **Agent team** (`.claude/agents/`): 7 project-specific Claude Code subagent definitions (security-architect, patch-gate-reviewer — both read-only/review; detection-engineer, route-discovery-engineer, remediation-engineer, qa-benchmark-engineer — implementation; docs-engineer) for delegating independent, non-conflicting chunks of work on this repo.
+- Security fixes from reviewing own code: `link --name ../x` deleted arbitrary folders, git option injection via source, SSRF via `@host` paths; `ToolBox`'s copy of a linked repo dereferenced symlinks, so a repo could ship a symlink to a host file (e.g. `~/.secagent/keys.env`) and have its real content copied into the model-visible work tree, defeating the path-containment check and leaking it to whichever LLM provider was active (found by an independent review agent this session); `_safe()`'s `.git` exclusion was case-sensitive, bypassable as `.GIT` on macOS's case-insensitive filesystem. All fixed with tests.
 
 ## Verified for real
 - `siddharthhq/secagent-testbed` (private, owner's, deliberately vulnerable app): 7 fixes verified, 7 draft PRs (#1-#7), none merged. PR #8 is a regular PR that tried the Action (comment posted, 7 findings).
@@ -31,7 +33,8 @@ sandbox or model. Local, bring-your-own-key, zero hosting cost. Detection is det
 - OSV against real requirements files; private/public detection against real GitHub; PR watching on real GitHub.
 
 ## Not verified / known weak spots
-- JWT playbook (`secagent/playbooks/jwt.py`) is verified only against its own fixture (`tests/fixtures/jwtapp`, Docker tests), not a real app: alg=none forgery is the classic attack but no real vulnerable JWT app has been tried yet.
+- JWT playbook (`secagent/playbooks/jwt.py`) is verified only against its own fixture (`tests/fixtures/jwtapp`, Docker tests) and, as of this session, the agent fix loop (`tests/test_jwt_playbook.py::test_agent_fix_loop_can_reach_and_fix_the_jwt_playbook`, scripted model) — not a real app: alg=none forgery is the classic attack but no real vulnerable JWT app has been tried yet.
+- Secret redaction (`secagent/redact.py`) is unit-tested against the known secret shapes in `static/secrets.py`'s own rule set; it has not been tried against a real repo's worth of varied secret formats, and multi-line PEM key bodies are a known gap (comment in `static/secrets.py`).
 - Anthropic and OpenCode backends never run live (no Anthropic key; OpenCode free API returns 429, its free allowance is tied to the app).
 - Gate cannot tell a safe fix from a disabled feature; humans must review every PR.
 - Flask-only auto Dockerfile; no Django/Compose; Express handlers have no call graph; free tiers are tiny (OpenRouter about 50/day, Gemini flash daily cap hit).

@@ -170,11 +170,14 @@ def providers(keys):
     return out
 
 
-def complete(messages, tools=None, max_tokens=2048, only=None) -> Reply:
+def complete(messages, tools=None, max_tokens=2048, only=None, allowed=None) -> Reply:
+    """allowed: provider families this call may use (privacy policy); None means any provider with a key."""
     keys = load_keys()
     errors = []
     for name, fn in providers(keys):
         if only and name != only:
+            continue
+        if allowed is not None and name.split("-")[0] not in allowed:
             continue
         for attempt in range(2):
             try:
@@ -183,4 +186,5 @@ def complete(messages, tools=None, max_tokens=2048, only=None) -> Reply:
                 errors.append(str(e))
                 if "malformed" not in str(e):  # only a garbled tool call is worth one retry on the same model
                     break
-    raise RuntimeError("no provider could answer: " + "; ".join(errors) if errors else "no provider keys configured")
+    raise RuntimeError("no provider could answer: " + "; ".join(errors) if errors else
+                       "no provider keys configured" if allowed is None else f"no configured provider is allowed here (allowed: {', '.join(allowed) or 'none'})")

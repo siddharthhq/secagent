@@ -2,6 +2,7 @@
 
 Resumable: every item's status lives in SQLite, so a crash or a spent LLM budget picks up where it stopped.
 """
+import functools
 import re
 import json
 import subprocess
@@ -65,12 +66,16 @@ def full_scan(name: str, complete=llm.complete, max_fixes: int = MAX_FIXES_PER_R
             store.mark_item(name, sha, it["route"], it["param"], it["playbook"], "known", known[fp])
         else:
             todo.append(it)
+    allowed = allowed_providers(r["source"], detect.detect(path)) if todo and complete is llm.complete else None
+    if allowed is not None:
+        log(f"  privacy: this repo's code may only go to: {', '.join(allowed) or 'no model'}")
+    use = functools.partial(llm.complete, allowed=allowed) if allowed is not None else complete
     for it in todo[:max_fixes]:
         label = REGISTRY[it["playbook"]].LABEL
         hint = (f"Deterministic probe flagged `{it['route']}` ({it['method']}, `{it['param']}` in the "
                 f"{it['loc']}) as likely vulnerable to "
                 f"{label}. Use run_playbook with playbook={it['playbook']} to confirm, then fix and verify.")
-        res = loop.run(path, complete=complete, hint=hint)
+        res = loop.run(path, complete=use, hint=hint)
         why = "; ".join((res.gate or {}).get("reasons", []))[:300] if res.status != "fixed" else ""
         if res.status == "fixed":
             out = report.publish(name, path, sha, res, make_branch=not is_pr)
@@ -111,6 +116,17 @@ def _targets(path, files=None) -> list[tuple]:
                     sum(x["route"] in u.get("owns", {}) for u in idor_cfg["users"]) >= 2:
                 items.append((x["route"], p, "idor", *ctx))
     return items
+
+
+def allowed_providers(source: str, spec, is_private=github.is_private) -> list | None:
+    """Which model providers may see this repo's code. An explicit `allow_providers` in .secagent.yml wins; otherwise a private
+    GitHub repo may only go to Anthropic (free tiers can log prompts); public or local repos may use any configured provider."""
+    if spec.allow_providers is not None:
+        return list(spec.allow_providers)
+    slug = github.slug(source or "")
+    if slug and is_private(slug):
+        return ["anthropic"]
+    return None
 
 
 def probe_path(path, log=print) -> list[dict]:

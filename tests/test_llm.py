@@ -1,6 +1,12 @@
 import pytest
 
+from secagent import store
 from secagent.agent import llm
+
+
+@pytest.fixture
+def home(tmp_path, monkeypatch):
+    monkeypatch.setenv("SECAGENT_HOME", str(tmp_path / "home"))
 
 
 def test_keys_file_and_env_override(tmp_path, monkeypatch):
@@ -85,3 +91,26 @@ def test_extra_content_is_echoed_back_to_openai_compatible_providers():
     call = {"id": "1", "name": "f", "args": {}, "extra": {"google": {"thought_signature": "sig"}}}
     out = llm._to_openai([{"role": "assistant", "content": "", "tool_calls": [call]}])
     assert out[0]["tool_calls"][0]["extra_content"] == {"google": {"thought_signature": "sig"}}
+
+
+def test_a_successful_completion_is_recorded_as_usage(home, monkeypatch):
+    def good(ms, ts, mt):
+        return llm.Reply("hi", [], "second", "m")
+
+    monkeypatch.setattr(llm, "load_keys", lambda: {})
+    monkeypatch.setattr(llm, "providers", lambda keys: [("second", good)])
+    llm.complete([{"role": "user", "content": "x"}])
+    rows = store.usage_counts(days=30)
+    assert [(r["provider"], r["ok_count"], r["fail_count"]) for r in rows] == [("second", 1, 0)]
+
+
+def test_exhausting_every_provider_is_recorded_as_a_failure(home, monkeypatch):
+    def bad(ms, ts, mt):
+        raise llm.FallThrough("429")
+
+    monkeypatch.setattr(llm, "load_keys", lambda: {})
+    monkeypatch.setattr(llm, "providers", lambda keys: [("openrouter", bad)])
+    with pytest.raises(RuntimeError):
+        llm.complete([{"role": "user", "content": "x"}])
+    rows = store.usage_counts(days=30)
+    assert [(r["provider"], r["ok_count"], r["fail_count"]) for r in rows] == [("openrouter", 0, 1)]

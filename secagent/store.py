@@ -195,3 +195,36 @@ def remove_repo(name):
 def set_last_sha(name, sha):
     with connect() as db:
         db.execute("UPDATE repos SET last_sha=? WHERE name=?", (sha, name))
+
+
+def _usage_table(db):
+    db.execute(
+        """CREATE TABLE IF NOT EXISTS usage (
+            provider TEXT, day TEXT, ok INTEGER, ts TEXT
+        )"""
+    )
+
+
+def record_usage(provider: str, ok: bool):
+    """One row per LLM provider request, for visibility into free-tier usage (secagent usage); no cap enforcement."""
+    import datetime
+    now = datetime.datetime.now(datetime.timezone.utc)
+    with connect() as db:
+        _usage_table(db)
+        db.execute("INSERT INTO usage (provider, day, ok, ts) VALUES (?,?,?,?)",
+                   (provider, now.strftime("%Y-%m-%d"), int(ok), now.isoformat()))
+
+
+def usage_counts(days: int = 30):
+    """[(provider, day, ok_count, fail_count)] for the last `days` days, most recent day first."""
+    import datetime
+    cutoff = (datetime.datetime.now(datetime.timezone.utc) - datetime.timedelta(days=days)).strftime("%Y-%m-%d")
+    with connect() as db:
+        _usage_table(db)
+        return db.execute(
+            "SELECT provider, day, "
+            "SUM(CASE WHEN ok=1 THEN 1 ELSE 0 END) AS ok_count, "
+            "SUM(CASE WHEN ok=0 THEN 1 ELSE 0 END) AS fail_count "
+            "FROM usage WHERE day >= ? GROUP BY provider, day ORDER BY day DESC, provider",
+            (cutoff,),
+        ).fetchall()

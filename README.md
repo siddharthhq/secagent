@@ -19,7 +19,8 @@ Project notes: `STATE.md` (current status), `TODO.md` (backlog), `AGENTS.md` (ru
 6. **Keeps watching** (daemon): new merges are scanned (only routes whose code changed), every past exploit
    is replayed with no model to catch regressions, and with `--watch-prs` open PRs are scanned too.
 
-Attacks: SQL injection, command injection, reflected XSS, IDOR (needs two test accounts, see below). SQL and command injection are
+Attacks: SQL injection, command injection, reflected XSS, path traversal, open redirect, IDOR (needs two test accounts, see below).
+Besides web attacks, a static layer (no sandbox, no model) flags committed secrets, risky Dockerfile lines and known-vulnerable dependencies (OSV). SQL and command injection are
 also found blind, by timing (`sleep 3`), when the app prints nothing back (SQLi timing needs MySQL or Postgres).
 
 ## What it looks like
@@ -88,14 +89,16 @@ Code-scanning upload needs code scanning enabled on the repo (free for public re
 
 | app | found / known | missed | false positives |
 |---|---|---|---|
-| own test app | 7 / 7 | - | - |
+| own Flask test app | 9 / 9 | - | - |
+| own Express test app | 3 / 3 | - | - |
+| own FastAPI test app | 4 / 4 | - | - |
 | AntonyNRM/vulnerable-flask-app | 2 / 3 | SQLi on `/login` (answers 401 either way) | - |
 | we45/Vulnerable-Flask-App | 2 / 2 | - | - |
 | clean app (safe code on purpose) | - | - | 0 |
 
-Total 11 of 12 known vulnerabilities, 0 false positives on the one clean app. Read it for what it is: three apps and a lower bound. The we45 list holds only the
-two findings verified by hand, so it says nothing about that app's other bugs, and the fixture was built alongside the tool. Fixing needs a model and is not part of
-this benchmark; in observed runs (not reproducible, model-dependent) 10 of 11 findings got a verified fix, one of them flagged low confidence because it deleted the dangerous call.
+Total 20 of 21 known vulnerabilities, 0 false positives on the one clean app. Read it for what it is: small apps, mostly written by me alongside the tool, plus two
+third-party training apps. The we45 list holds only the two findings verified by hand, so it says nothing about that app's other bugs. One false positive was found
+and fixed while building this (a shell error read as a SQL error), which is the kind of thing a larger clean set would find more of.
 
 ## Telling it how to run your app (`.secagent.yml` in the repo root)
 ```
@@ -129,7 +132,7 @@ idor:                         # optional: two accounts enable the IDOR attack
 - Only attack code you own or are allowed to test.
 
 ## Limits
-- Routes are read for Flask, FastAPI and Express only (Express/FastAPI are tested on sample code and by reading real repos, not yet attacked live).
+- Routes are read for Flask, FastAPI and Express (Express and FastAPI are attacked live only on small test apps so far).
   Not supported: Django, Docker Compose, apps needing a separate database container.
 - The repo needs a Dockerfile, except plain Flask apps (`requirements.txt` plus an `app.py`-style entry file), which get a generated one.
 - Apps that need a login need an `auth:` block (one test account); without it protected routes probe as clean.

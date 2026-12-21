@@ -1,7 +1,7 @@
 # STATE.md: where the project stands
 
 Last updated: 2026-12-20 (evening). Update this file whenever you finish or start something.
-Tests: 81 passing (`.venv/bin/pytest -q`, about 2.5 min with Docker).
+Tests: 85 passing (`.venv/bin/pytest -q`, about 2.5 min with Docker).
 
 ## Environment
 - Machine: 8GB Apple Silicon Mac. Docker via Colima (2 CPU, 3GB). Colima does NOT auto-start after a reboot
@@ -68,7 +68,7 @@ Next per plan: Milestone 2 (static layer: OSV deps, secrets, Dockerfile rules; m
 ## 0.2 plan, Milestone 2 progress (2026-12-21)
 Done: static layer (`secagent/static/`: secrets with masked output, Dockerfile rules, OSV dependency advisories grouped per package; no sandbox or model;
 works on non-web repos; `secagent probe --static-only`), two more playbooks (`pathtrav`, `redirect`; proven and fixed on the fixture).
-Verified on real data: OSV against we45's requirements gave 15 grouped findings (was 163 before grouping). Privacy guard (Milestone 3 #10) done early: private GitHub repos -> Anthropic only unless `allow_providers`; verified against real GitHub. Not done yet: SSRF, JWT bypass, stored XSS,
+Verified on real data: OSV against we45's requirements gave 15 grouped findings (was 163 before grouping). Privacy guard (Milestone 3 #10) done early: private GitHub repos -> Anthropic only unless `allow_providers`; verified against real GitHub. Live attack on Express and FastAPI fixtures done (`tests/test_live_frameworks.py`); benchmark now 20/21, 0 FP (a shell-error-as-SQL-error false positive was found and fixed). Not done yet: SSRF, JWT bypass, stored XSS,
 Django extractor, Docker Compose, live Express/FastAPI attack, dependency-bump fix PRs.
 
 ## Open

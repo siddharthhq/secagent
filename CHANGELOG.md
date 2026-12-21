@@ -1,8 +1,12 @@
 # Changelog
 
-## Unreleased (0.2)
+## 0.2.0
 - `secagent probe`: model-free scan of a folder or git URL; HTML/SARIF export; `secagent report`.
 - GitHub Action (`siddharthhq/secagent@master`): PR comment, code-scanning upload, report artifact, no key needed.
+- Static layer, no sandbox or model: secrets (masked), Dockerfile rules, OSV dependency advisories; `probe --static-only`.
+- New attacks: path traversal, open redirect. Express and FastAPI apps are now attacked live in tests.
+- Privacy guard: private GitHub repos go to Anthropic only unless `allow_providers` is set.
+- Fix: shell errors are no longer mistaken for SQL errors.
 - Detection benchmark with pinned apps and ground truth (`benchmarks/`).
 
 ## 0.1.0

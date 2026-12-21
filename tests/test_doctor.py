@@ -32,4 +32,4 @@ def test_second_scan_of_the_same_repo_is_refused(tmp_path, monkeypatch):
 def test_version_flag(capsys):
     with pytest.raises(SystemExit):
         cli.main(["--version"])
-    assert "secagent 0.1.0" in capsys.readouterr().out
+    assert "secagent 0.2.0" in capsys.readouterr().out

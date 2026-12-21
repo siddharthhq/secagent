@@ -18,3 +18,9 @@
   path: benchmarks/clean_app
   clean: true
   expected: []
+- name: express-fixture
+  path: tests/fixtures/expressapp
+  expected: [[cmdi, /ping], [xss, /greet], [pathtrav, /file]]
+- name: fastapi-fixture
+  path: tests/fixtures/fastapiapp
+  expected: [[sqli, /user], [sqli, /search], [xss, /greet], [cmdi, /ping]]

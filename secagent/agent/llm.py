@@ -9,7 +9,6 @@ Chain: Anthropic (if key) -> OpenRouter -> OpenCode Zen. A provider failure that
 import json
 import os
 from dataclasses import dataclass, field
-from pathlib import Path
 
 import httpx
 
@@ -174,17 +173,22 @@ def complete(messages, tools=None, max_tokens=2048, only=None, allowed=None) -> 
     """allowed: provider families this call may use (privacy policy); None means any provider with a key."""
     keys = load_keys()
     errors = []
+    last = None
     for name, fn in providers(keys):
         if only and name != only:
             continue
         if allowed is not None and name.split("-")[0] not in allowed:
             continue
+        last = name
         for attempt in range(2):
             try:
-                return fn(messages, tools or [], max_tokens)
+                reply = fn(messages, tools or [], max_tokens)
+                store.record_usage(name, True)
+                return reply
             except FallThrough as e:
                 errors.append(str(e))
                 if "malformed" not in str(e):  # only a garbled tool call is worth one retry on the same model
                     break
+    store.record_usage(last or "none", False)
     raise RuntimeError("no provider could answer: " + "; ".join(errors) if errors else
                        "no provider keys configured" if allowed is None else f"no configured provider is allowed here (allowed: {', '.join(allowed) or 'none'})")

@@ -119,6 +119,17 @@ def cmd_doctor(a):
     sys.exit(0 if doctor.run() else 1)
 
 
+def cmd_usage(a):
+    """Requests per provider per day, for free-tier visibility (no cap enforcement yet)."""
+    rows = store.usage_counts(a.days)
+    if not rows:
+        print("no usage recorded yet")
+        return
+    print(f"{'PROVIDER':<15}{'DAY':<12}{'OK':>5}{'FAIL':>6}")
+    for r in rows:
+        print(f"{r['provider']:<15}{r['day']:<12}{r['ok_count']:>5}{r['fail_count']:>6}")
+
+
 def main(argv=None):
     p = argparse.ArgumentParser(prog="secagent")
     p.add_argument("--version", action="version", version=f"secagent {__version__}")
@@ -140,6 +151,8 @@ def main(argv=None):
     s = sub.add_parser("report", help="export a linked repo's fixed findings as HTML or SARIF")
     s.add_argument("name"); s.add_argument("--sarif"); s.add_argument("--html"); s.set_defaults(fn=cmd_report)
     s = sub.add_parser("doctor", help="check that everything secagent needs is in place"); s.set_defaults(fn=cmd_doctor)
+    s = sub.add_parser("usage", help="requests per provider per day (free-tier visibility; no cap enforcement)")
+    s.add_argument("--days", type=int, default=30); s.set_defaults(fn=cmd_usage)
     s = sub.add_parser("daemon"); s.add_argument("action", choices=["run", "install", "uninstall"])
     s.add_argument("--interval", type=int, default=300); s.add_argument("--once", action="store_true")
     s.set_defaults(fn=cmd_daemon)

@@ -134,6 +134,24 @@ def exploits(repo):
                 db.execute("SELECT * FROM exploits WHERE repo=?", (repo,))]
 
 
+def findings(repo: str) -> list[dict]:
+    """Fixed findings for the report/export commands: stored exploits plus the patch and confidence from reports/."""
+    import json as _json
+    from .playbooks import REGISTRY
+    out = []
+    for fp, exploit, branch in exploits(repo):
+        e = _json.loads(exploit) if isinstance(exploit, str) else exploit
+        base = home() / "reports" / repo
+        patch = (base / f"{fp}.patch")
+        md = (base / f"{fp}.md").read_text() if (base / f"{fp}.md").exists() else ""
+        conf = next((l.split("**Confidence:**")[1].strip() for l in md.splitlines() if "**Confidence:**" in l), "")
+        out.append({"playbook": e["playbook"], "label": REGISTRY[e["playbook"]].LABEL, "route": e["route"], "param": e["param"],
+                    "method": e.get("method", "GET"), "file": "", "line": 1, "payload": e["payload"], "proof": f"fixed on {branch}",
+                    "diff": patch.read_text() if patch.exists() else "", "confidence": conf.split("\n")[0],
+                    "warnings": [l[len("> WARNING: "):] for l in md.splitlines() if l.startswith("> WARNING: ")]})
+    return out
+
+
 def has_scanned(repo):
     with connect() as db:
         _items_table(db)

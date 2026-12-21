@@ -34,20 +34,7 @@ def full_scan(name: str, complete=llm.complete, max_fixes: int = MAX_FIXES_PER_R
     name_main, name = name, (key or name)
 
     if enumerate_routes:
-        idor_cfg = detect.detect(path).idor
-        items = []
-        for x in routes.enumerate_routes(path):
-            method = next((m for m in SEND_METHODS if m in x["methods"]), None)  # never DELETE
-            if method is None or not _touched(x, files):
-                continue
-            for p in x["params"]:
-                loc = x["locations"].get(p, "query")
-                others = json.dumps({q: "secagent" for q in x["params"] if q != p})
-                ctx = (method, loc, others)
-                items += [(x["route"], p, pb, *ctx) for pb in ("sqli", "cmdi", "xss")]
-                if idor_cfg and p == idor_cfg.get("param", "id") and \
-                        sum(x["route"] in u.get("owns", {}) for u in idor_cfg["users"]) >= 2:
-                    items.append((x["route"], p, "idor", *ctx))
+        items = [t[:6] for t in _targets(path, files)]
         store.add_scan_items(name, sha, items)
     done, total = store.progress(name, sha)
     log(f"{name} @ {sha[:8]}: {total} route/param targets, {done} already done")
@@ -104,6 +91,58 @@ def full_scan(name: str, complete=llm.complete, max_fixes: int = MAX_FIXES_PER_R
     left = len(store.items_with_status(name, sha, "candidate"))
     log(f"progress {done}/{total}; {fixed} fixed this run; {left} candidates waiting for next run")
     return {"sha": sha, "done": done, "total": total, "fixed": fixed, "waiting": left}
+
+
+
+def _targets(path, files=None) -> list[tuple]:
+    """Every (route, param, playbook, method, loc, others, file, line) worth probing in a repo checkout."""
+    idor_cfg = detect.detect(path).idor
+    items = []
+    for x in routes.enumerate_routes(path):
+        method = next((m for m in SEND_METHODS if m in x["methods"]), None)  # never DELETE
+        if method is None or not _touched(x, files):
+            continue
+        for p in x["params"]:
+            loc = x["locations"].get(p, "query")
+            others = json.dumps({q: "secagent" for q in x["params"] if q != p})
+            ctx = (method, loc, others, x["file"], x["lines"][0])
+            items += [(x["route"], p, pb, *ctx) for pb in ("sqli", "cmdi", "xss")]
+            if idor_cfg and p == idor_cfg.get("param", "id") and \
+                    sum(x["route"] in u.get("owns", {}) for u in idor_cfg["users"]) >= 2:
+                items.append((x["route"], p, "idor", *ctx))
+    return items
+
+
+def probe_path(path, log=print) -> list[dict]:
+    """Stateless, model-free scan of a checkout: returns one finding per confirmed vulnerable route/param,
+    each with the payload that proved it. Nothing is written to ~/.secagent."""
+    path = str(path)
+    targets = _targets(path)
+    spec = detect.detect(path)
+    tag = f"secagent-probe:{uuid.uuid4().hex[:8]}"
+    sandbox.build(path, spec, tag)
+    found = []
+    try:
+        with sandbox.run(tag, spec) as base:
+            for route, param, pb, method, loc, others, file, line in targets:
+                if spec.reset and method != "GET":
+                    sandbox.reset(base)
+                mod = REGISTRY[pb]
+                cfg = spec.idor if pb == "idor" else None
+                ctx = {"method": method, "loc": loc, "others": json.loads(others)}
+                if mod.probe(base, route, param, cfg, ctx) != "candidate":
+                    continue
+                for pay in mod.PAYLOADS:
+                    r = mod.replay(base, mod.make_exploit(route, param, pay, "", cfg, ctx), cfg)
+                    if r["exploited"]:
+                        found.append({"playbook": pb, "label": mod.LABEL, "route": route, "param": param, "method": method,
+                                      "file": file, "line": line, "payload": str(pay) if pay else "(another user's object id)",
+                                      "proof": r["summary"]})
+                        log(f"  FOUND {mod.LABEL}: {method} {route} ({param}) {file}:{line}")
+                        break
+    finally:
+        subprocess.run(["docker", "rmi", "-f", tag], capture_output=True)
+    return found
 
 
 def _touched(route: dict, changed) -> bool:

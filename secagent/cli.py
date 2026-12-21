@@ -1,7 +1,9 @@
 import argparse
+import json
 import re
 import shutil
 import sys
+from pathlib import Path
 
 from . import __version__, github, store
 
@@ -75,6 +77,40 @@ def cmd_status(a):
               f"last {str(r['last_sha'])[:8]}\tscanned {done}/{total}")
 
 
+def cmd_probe(a):
+    """Model-free, stateless scan of a folder or git URL; prints findings, optionally writes SARIF/HTML."""
+    import tempfile
+    from . import export, scan
+    from .runner import detect, sandbox
+
+    src, tmp = a.source, None
+    if not Path(src).is_dir():  # a git URL: clone it into a throwaway folder
+        tmp = tempfile.mkdtemp(prefix="secagent-probe-")
+        github.clone(src, Path(tmp) / "repo")
+        src = str(Path(tmp) / "repo")
+    try:
+        found = scan.probe_path(src)
+    except (detect.Unsupported, sandbox.SandboxError) as e:
+        sys.exit(f"cannot run: {e}")
+    finally:
+        if tmp:
+            shutil.rmtree(tmp, ignore_errors=True)
+    export.write(found, a.sarif, a.html)
+    print(f"{len(found)} confirmed finding(s)")
+    if a.json:
+        Path(a.json).write_text(json.dumps(found, indent=2))
+    for f in found:
+        print(f"  {f['label']}: {f['method']} {f['route']} ({f['param']}) at {f['file']}:{f['line']}")
+    sys.exit(1 if (found and a.fail_on_findings) else 0)
+
+
+def cmd_report(a):
+    from . import export
+    findings = store.findings(a.name)
+    export.write(findings, a.sarif, a.html)
+    print(f"{len(findings)} fixed finding(s) written")
+
+
 def cmd_doctor(a):
     from . import doctor
     sys.exit(0 if doctor.run() else 1)
@@ -93,6 +129,12 @@ def main(argv=None):
     s.add_argument("--max-fixes", type=int, default=3, help="stop after this many verified fixes (each costs model requests)")
     s.set_defaults(fn=cmd_scan)
     s = sub.add_parser("status"); s.set_defaults(fn=cmd_status)
+    s = sub.add_parser("probe", help="scan a folder or git URL with no model and no linking; prints confirmed findings")
+    s.add_argument("source"); s.add_argument("--sarif"); s.add_argument("--html"); s.add_argument("--json", metavar="FILE", help="write findings as JSON")
+    s.add_argument("--fail-on-findings", action="store_true", help="exit 1 if anything is confirmed (for CI)")
+    s.set_defaults(fn=cmd_probe)
+    s = sub.add_parser("report", help="export a linked repo's fixed findings as HTML or SARIF")
+    s.add_argument("name"); s.add_argument("--sarif"); s.add_argument("--html"); s.set_defaults(fn=cmd_report)
     s = sub.add_parser("doctor", help="check that everything secagent needs is in place"); s.set_defaults(fn=cmd_doctor)
     s = sub.add_parser("daemon"); s.add_argument("action", choices=["run", "install", "uninstall"])
     s.add_argument("--interval", type=int, default=300); s.add_argument("--once", action="store_true")

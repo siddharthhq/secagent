@@ -15,31 +15,35 @@ Do not turn it into "paste the code into an LLM and ask for bugs".
 
 ## Layout (`~/secagent/`)
 ```
-secagent/cli.py            commands: link, unlink, scan, status, daemon run|install|uninstall
-secagent/store.py          SQLite state (repos, scan checklist, exploits, PR scans); SECAGENT_HOME overrides ~/.secagent
-secagent/github.py         git/gh helpers: clone, fetch, worktrees, changed lines, PR listing, draft PR (never merges)
-secagent/routes.py         route + parameter extraction (Flask, FastAPI via ast; Express via regex) + call-graph deps
-secagent/scan.py           full scan (checklist -> probe -> model only for candidates), replay_stored, PR checkout scans
+secagent/cli.py            commands: link, unlink, scan, status, daemon, probe, report, doctor
+secagent/doctor.py         readiness checks (never prints key values)
+secagent/store.py          SQLite state, per-repo scan lock (Busy), findings(); SECAGENT_HOME overrides ~/.secagent
+secagent/github.py         git/gh helpers: clone (option-injection safe), fetch, worktrees, changed lines, is_private, PR listing, draft PR
+secagent/routes.py         route + param extraction (Flask, FastAPI via ast; Express via regex) + name-based call graph; drops routes not starting with "/"
+secagent/scan.py           _targets, probe_path (stateless, no model), full_scan (checklist, model only for candidates), allowed_providers (privacy)
+secagent/static/           secrets.py (masked), iac.py (Dockerfile rules), deps.py (OSV); finding() shape shared with probes
+secagent/export.py         SARIF 2.1.0 + HTML from finding dicts
 secagent/daemon.py         polling loop: first attach, merges by SHA, PRs, regression replay
-secagent/service.py        launchd plist install/uninstall
-secagent/auth.py           login flow from .secagent.yml `auth:` so protected routes can be tested
-secagent/runner/detect.py  how to run a repo (.secagent.yml, Dockerfile EXPOSE); raises Unsupported with a reason
+secagent/service.py        launchd plist install/uninstall (macOS only so far)
+secagent/auth.py           login flow from .secagent.yml `auth:`
+secagent/runner/detect.py  RunSpec from .secagent.yml + Dockerfile (generated Dockerfile for plain Flask apps); Unsupported with a reason
 secagent/runner/sandbox.py build, run (internal network, socat proxy, no egress), reset, teardown
-secagent/playbooks/        sqli, cmdi, xss, idor; each exposes NAME, LABEL, PAYLOADS, make_exploit, probe, replay
-secagent/playbooks/base.py send() builds requests (query/form/json/path), session auth, re-login on 401
-secagent/agent/llm.py      provider chain Anthropic -> OpenRouter -> OpenCode Zen, complete(messages, tools)
-secagent/agent/loop.py     bounded agent loop (max 8 steps)
-secagent/agent/tools.py    read_file (paged), search_code, http_request, run_playbook, apply_patch, verify_fix
-secagent/agent/gate.py     patch acceptance rules
-secagent/agent/report.py   report + .patch + local branch secagent/fix-<id>
-tests/                     pytest; tests/fixtures/{sqlionly,vulnapp} are deliberately vulnerable apps, test-only
-scripts/                   llm_probe.py (spends requests), run_loop.py (spends requests)
+secagent/playbooks/        sqli, cmdi, xss, idor, pathtrav, redirect; each: NAME, LABEL, PAYLOADS, make_exploit, probe, replay
+secagent/playbooks/base.py send() (query/form/json/path), session auth, re-login on 401, slower() timing proof
+secagent/agent/llm.py      provider chain + complete(messages, tools, allowed=...)
+secagent/agent/{loop,tools,gate,report}.py   bounded loop, tools, patch gate (+sink warning), report/branch writer
+action.yml                 composite GitHub Action (probe + SARIF + comment)
+benchmarks/                apps.yml ground truth (pinned commits) + run.py
+tests/                     pytest; tests/fixtures/{vulnapp,sqlionly,expressapp,fastapiapp} are deliberately vulnerable, test-only
 ```
 
 ## Commands
 ```
 cd ~/secagent
-.venv/bin/pytest -q                 # full suite, about 2.5 min; Docker tests skip if Docker is down
+.venv/bin/pytest -q                 # full suite, about 7 min; Docker tests skip if Docker is down
+.venv/bin/secagent doctor           # is the machine ready
+.venv/bin/secagent probe <folder|url> [--static-only] [--html f] [--sarif f]   # no model, no linking
+.venv/bin/python benchmarks/run.py  # detection benchmark, about 10 min
 .venv/bin/pytest -q tests/test_frameworks.py   # fast, no Docker
 .venv/bin/secagent status
 ```
@@ -73,6 +77,12 @@ Docker runs through Colima (`colima start --cpu 2 --memory 3`). Python venv is `
 - When you fix something the tests exposed, keep the test.
 
 ## Gotchas learned the hard way
+- macOS is case-insensitive: `Vulnerable-Flask-App` and `vulnerable-flask-app` clone into the same folder. Use unique folder names.
+- zsh aborts the whole command line when a glob matches nothing (`rm -rf *.egg-info`): name files explicitly.
+- Use the Claude scratchpad, not `/tmp`, for scratch work. Upstream test repos get force-pushed: pin commits (one benchmark commit vanished).
+- A finding's `kind` is `"static"` for static checks; the exports branch on it. Never put a full secret in a finding.
+- Provider names with a suffix (`gemini-lite`) belong to the family before the dash for `allowed`.
+- Changing the number of attack types changes probe counts: `tests/test_fullscan.py` and `test_daemon.py` assert them.
 - `docker pull` fails here (missing `docker-credential-desktop`); `docker build` works. The proxy image
   `secagent-proxy:1` is therefore built locally from a Dockerfile, not pulled.
 - macOS `sed -i` needs `-i ''`; prefer small Python edit scripts or the Edit tool.

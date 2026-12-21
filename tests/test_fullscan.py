@@ -4,7 +4,7 @@ from pathlib import Path
 
 import pytest
 
-from secagent import cli, routes, scan, store
+from secagent import cli, routes, scan
 from secagent.agent import llm
 
 FIXTURE = Path(__file__).parent / "fixtures" / "sqlionly"
@@ -54,12 +54,14 @@ def test_scan_resumes_after_budget_runs_out(tmp_path, monkeypatch):
     cli.main(["link", str(src), "--name", "demo"])
 
     # run 1: LLM budget of zero. The probe still classifies the route and leaves it waiting.
+    # /health has no params (jwt only, skipped: no auth: block) and /user has one param, probed by
+    # sqli/cmdi/xss/pathtrav/redirect/ssrf + jwt: 1 + 7 = 8 total, 1 candidate (sqli) waiting.
     out = scan.full_scan("demo", complete=None, max_fixes=0, log=lambda *_: None)
-    assert out["waiting"] == 1 and out["done"] == 6 and out["total"] == 7 and out["fixed"] == 0
+    assert out["waiting"] == 1 and out["done"] == 7 and out["total"] == 8 and out["fixed"] == 0
 
     # run 2 (a 'restart'): the probe is not repeated, the waiting candidate gets fixed.
     out = scan.full_scan("demo", complete=fix_model(), log=lambda *_: None)
-    assert out["fixed"] == 1 and out["done"] == out["total"] == 7
+    assert out["fixed"] == 1 and out["done"] == out["total"] == 8
 
     # run 3: nothing left, and the model is never called.
     out = scan.full_scan("demo", complete=None, log=lambda *_: None)

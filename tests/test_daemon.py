@@ -1,7 +1,6 @@
 import plistlib
 import shutil
 import subprocess
-from pathlib import Path
 
 import pytest
 
@@ -48,7 +47,7 @@ def item():
     assert daemon.tick_repo("demo", None, say) == "incremental"
     sha = github.head_sha(store.get_repo("demo")["path"])
     done, total = store.progress("demo", sha)
-    assert (done, total) == (6, 6)  # one probe per attack type + jwt; only the new route is in scope; /user was not touched
+    assert (done, total) == (7, 7)  # one probe per attack type (incl. ssrf) + jwt; only the new route is in scope; /user was not touched
     assert store.items_with_status("demo", sha, "clean")[0]["route"] == "/item"
     assert not store.items_with_status("demo", sha, "known")  # untouched routes are not re-tested at all
     assert daemon.tick_repo("demo", None, say) == "idle"
@@ -57,7 +56,6 @@ def item():
 def test_regression_when_fix_was_merged_but_exploit_returns(linked, monkeypatch):
     say = lambda *_: None
     daemon.tick_repo("demo", fix_model(), say)
-    path = store.get_repo("demo")["path"]
     (fp, exploit, branch), = store.exploits("demo")
 
     # fix branch merged, but pretend the exploit still works: that is a regression

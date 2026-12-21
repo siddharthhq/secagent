@@ -29,13 +29,18 @@ SPECS = [
      "parameters": {"type": "object", "properties": {"path": {"type": "string"},
                                                      "params": {"type": "object"}}, "required": ["path"]}},
     {"name": "run_playbook",
-     "description": "Run an attack playbook (sqli, cmdi, xss, idor, pathtrav, redirect or jwt) against one route/param to prove "
-                    "the vulnerability. legit_value must be a normal value the route accepts. Omit payload to try "
-                    "the built-in payloads. jwt is route-level, not per-param: it forges an alg:none version of the "
-                    "real bearer token from the configured auth: block and tries it on the route; pass param=\"_jwt\".",
+     "description": "Run an attack playbook (sqli, cmdi, xss, idor, pathtrav, redirect, jwt, stored_xss or ssrf) against "
+                    "one route/param to prove the vulnerability. legit_value must be a normal value the route accepts. "
+                    "Omit payload to try the built-in payloads. jwt is route-level, not per-param: it forges an "
+                    "alg:none version of the real bearer token from the configured auth: block and tries it on the "
+                    "route; pass param=\"_jwt\". stored_xss needs the route where the payload is read back "
+                    "unescaped (the hint names it): pass it as reader=<that route>. ssrf always targets the "
+                    "sandbox's own health endpoint (the only approved proof target with no egress); payload is "
+                    "ignored, legit_value is still a normal (non-SSRF) URL the route should keep accepting.",
      "parameters": {"type": "object", "properties": {
-         "playbook": {"type": "string", "enum": ["sqli", "cmdi", "xss", "idor", "pathtrav", "redirect", "jwt"]},
-         "route": {"type": "string"}, "param": {"type": "string"},
+         "playbook": {"type": "string", "enum": ["sqli", "cmdi", "xss", "idor", "pathtrav", "redirect", "jwt",
+                                                 "stored_xss", "ssrf"]},
+         "route": {"type": "string"}, "param": {"type": "string"}, "reader": {"type": "string"},
          "payload": {"type": "string"}, "legit_value": {"type": "string"}},
          "required": ["route", "param"]}},
     {"name": "apply_patch",
@@ -55,11 +60,22 @@ def _sh(*args, cwd=None, timeout=120):
 
 def replace_once(src: str, old: str, new: str):
     """Replace the single occurrence of `old`, matching the file's line endings. Returns the new text, or the
-    occurrence count (int) when it is not exactly 1."""
-    if "\r\n" in src:
-        old, new = old.replace("\r\n", "\n").replace("\n", "\r\n"), new.replace("\r\n", "\n").replace("\n", "\r\n")
-    n = src.count(old)
-    return n if n != 1 else src.replace(old, new)
+    occurrence count (int) when it is not exactly 1.
+
+    Works entirely in \\n-normalized space (both src and old/new get \\r\\n collapsed first) and only
+    re-expands to \\r\\n at the very end, over the whole result, if src was CRLF. Doing the match/replace
+    on a half-normalized src (only old/new converted, src left as-is) had two fuzz-found bugs: a literal
+    \\r\\n already inside old/new leaked through unconverted when src had none, and an `old` that ended
+    mid-CRLF-pair (a bare trailing \\r with its \\n left out) stranded that \\n in the result. Normalizing
+    src too, uniformly, avoids both: such an `old` simply cannot match a \\n-normalized src, so it is
+    correctly reported as 0 occurrences instead of producing a line-ending-corrupted file."""
+    crlf = "\r\n" in src
+    src_n, old_n, new_n = (s.replace("\r\n", "\n") for s in (src, old, new))
+    n = src_n.count(old_n)
+    if n != 1:
+        return n
+    out = src_n.replace(old_n, new_n)
+    return out.replace("\n", "\r\n") if crlf else out
 
 
 class ToolBox:
@@ -137,12 +153,15 @@ class ToolBox:
         r = httpx.get(self.base + path, params=params or {}, timeout=5)
         return f"status={r.status_code} body={r.text[:300]!r}"
 
-    def t_run_playbook(self, route, param, playbook="sqli", legit_value="", payload=None):
+    def t_run_playbook(self, route, param, playbook="sqli", legit_value="", payload=None, reader=None):
         mod = REGISTRY[playbook]
-        cfg = self.spec.idor if playbook == "idor" else None
+        cfg = self.spec.idor if playbook == "idor" else self.spec if playbook == "ssrf" else None
+        ctx = self.ctx.get((route, param))
+        if playbook == "stored_xss" and reader:
+            ctx = {**(ctx or {}), "others": {**(ctx or {}).get("others", {}), "_reader": reader}}
         r = None
         for p in ([payload] if payload else mod.PAYLOADS):
-            e = mod.make_exploit(route, param, p, legit_value, cfg, self.ctx.get((route, param)))
+            e = mod.make_exploit(route, param, p, legit_value, cfg, ctx)
             r = mod.replay(self.base, e, cfg)
             if r["exploited"]:
                 if r["legit_ok"]:  # a legit value that already fails here could never pass the gate after a fix

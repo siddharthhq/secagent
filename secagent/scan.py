@@ -16,6 +16,8 @@ from .playbooks.base import SEND_METHODS
 from .runner import detect, sandbox
 
 MAX_FIXES_PER_RUN = 3  # keeps free-tier LLM use bounded; leftover candidates resume on the next run
+STORED_XSS_MAX_PAIRS = 100  # shortcut: bounds write x read x param combinations tried on a repo with many
+# routes (each is one write-then-read sandbox round trip per probe); raise it if a real repo needs more.
 
 
 def full_scan(name: str, complete=llm.complete, max_fixes: int = MAX_FIXES_PER_RUN, log=print,
@@ -51,7 +53,7 @@ def full_scan(name: str, complete=llm.complete, max_fixes: int = MAX_FIXES_PER_R
                     if spec.reset and it["method"] != "GET":
                         sandbox.reset(base)  # an earlier POST payload may have written data
                     mod = REGISTRY[it["playbook"]]
-                    cfg = spec.idor if it["playbook"] == "idor" else None
+                    cfg = spec.idor if it["playbook"] == "idor" else spec if it["playbook"] == "ssrf" else None
                     store.mark_item(name, sha, it["route"], it["param"], it["playbook"],
                                     mod.probe(base, it["route"], it["param"], cfg, _ctx(it)))
         finally:
@@ -72,9 +74,13 @@ def full_scan(name: str, complete=llm.complete, max_fixes: int = MAX_FIXES_PER_R
     use = functools.partial(llm.complete, allowed=allowed) if allowed is not None else complete
     for it in todo[:max_fixes]:
         label = REGISTRY[it["playbook"]].LABEL
+        extra = ""
+        if it["playbook"] == "stored_xss":
+            reader = json.loads(it["others"] or "{}").get("_reader")
+            extra = f" The payload written here is read back unescaped at `{reader}`; pass reader={reader} to run_playbook."
         hint = (f"Deterministic probe flagged `{it['route']}` ({it['method']}, `{it['param']}` in the "
                 f"{it['loc']}) as likely vulnerable to "
-                f"{label}. Use run_playbook with playbook={it['playbook']} to confirm, then fix and verify.")
+                f"{label}. Use run_playbook with playbook={it['playbook']} to confirm, then fix and verify.{extra}")
         res = loop.run(path, complete=use, hint=hint)
         why = "; ".join((res.gate or {}).get("reasons", []))[:300] if res.status != "fixed" else ""
         if res.status == "fixed":
@@ -102,8 +108,9 @@ def full_scan(name: str, complete=llm.complete, max_fixes: int = MAX_FIXES_PER_R
 def _targets(path, files=None) -> list[tuple]:
     """Every (route, param, playbook, method, loc, others, file, line) worth probing in a repo checkout."""
     idor_cfg = detect.detect(path).idor
+    all_routes = list(routes.enumerate_routes(path))
     items = []
-    for x in routes.enumerate_routes(path):
+    for x in all_routes:
         method = next((m for m in SEND_METHODS if m in x["methods"]), None)  # never DELETE
         if method is None or not _touched(x, files):
             continue
@@ -112,10 +119,58 @@ def _targets(path, files=None) -> list[tuple]:
             loc = x["locations"].get(p, "query")
             others = json.dumps({q: "secagent" for q in x["params"] if q != p})
             ctx = (method, loc, others, x["file"], x["lines"][0])
-            items += [(x["route"], p, pb, *ctx) for pb in ("sqli", "cmdi", "xss", "pathtrav", "redirect")]
+            items += [(x["route"], p, pb, *ctx) for pb in ("sqli", "cmdi", "xss", "pathtrav", "redirect", "ssrf")]
             if idor_cfg and p == idor_cfg.get("param", "id") and \
                     sum(x["route"] in u.get("owns", {}) for u in idor_cfg["users"]) >= 2:
                 items.append((x["route"], p, "idor", *ctx))
+    items += _stored_xss_targets(all_routes, files)
+    return items
+
+
+def _stored_xss_targets(all_routes, files) -> list[tuple]:
+    """Pair every POST/PUT/PATCH route (candidate writer) with every GET route in the same app (candidate
+    reader): try writing the payload through the writer, then check whether it comes back unescaped in the
+    reader's HTML. This is a heuristic (nothing in the repo declares which route reads back what another
+    route wrote), so false positives are bounded the same way as every other playbook: only a pairing where
+    the payload is actually seen reflected, unescaped, in a real response is ever reported.
+
+    Only pairs where the writer or the reader is in scope (per `_touched`) are tried, matching how the rest of
+    `_targets` only re-tests what a diff could plausibly affect; a change to only the reader OR only the
+    writer side of a pair is still caught, but a pairing where neither side changed is skipped.
+
+    Tried round-robin across writers, not one writer fully exhausted before the next starts: with a
+    per-writer depth-first order, a repo with several uninteresting writers ahead of the real one in file
+    order could burn the whole cap before ever trying the one pairing that matters (found on this
+    project's own fixture: /comment was the 4th writer, and /login's 2 params alone exceeded the old cap
+    of 30 before /comment was ever reached). Within one writer, same-file readers are tried first, since a
+    write/read pair is most often declared close together.
+    """
+    writers = [x for x in all_routes if any(m in x["methods"] for m in ("POST", "PUT", "PATCH")) and x["params"]]
+    readers = [x for x in all_routes if "GET" in x["methods"]]
+
+    def pairs_for(w):
+        wmethod = next(m for m in ("POST", "PUT", "PATCH") if m in w["methods"])
+        ordered_readers = sorted(readers, key=lambda r: r["file"] != w["file"])
+        for p in w["params"]:
+            wloc = w["locations"].get(p, "query")
+            wothers = {q: "secagent" for q in w["params"] if q != p}
+            for r in ordered_readers:
+                if r["route"] == w["route"] or not (_touched(w, files) or _touched(r, files)):
+                    continue
+                others = json.dumps({**wothers, "_reader": r["route"]})
+                yield (w["route"], p, "stored_xss", wmethod, wloc, others, w["file"], w["lines"][0])
+
+    pending = [pairs_for(w) for w in writers]
+    items = []
+    while pending and len(items) < STORED_XSS_MAX_PAIRS:
+        for it in list(pending):
+            item = next(it, None)
+            if item is None:
+                pending.remove(it)
+                continue
+            items.append(item)
+            if len(items) >= STORED_XSS_MAX_PAIRS:
+                break
     return items
 
 
@@ -145,7 +200,7 @@ def probe_path(path, log=print) -> list[dict]:
                 if spec.reset and method != "GET":
                     sandbox.reset(base)
                 mod = REGISTRY[pb]
-                cfg = spec.idor if pb == "idor" else None
+                cfg = spec.idor if pb == "idor" else spec if pb == "ssrf" else None
                 ctx = {"method": method, "loc": loc, "others": json.loads(others)}
                 if mod.probe(base, route, param, cfg, ctx) != "candidate":
                     continue

@@ -1,9 +1,10 @@
-"""Test fixture ONLY: deliberately vulnerable (SQLi, command injection, reflected XSS, IDOR). Never deploy."""
+"""Test fixture ONLY: deliberately vulnerable (SQLi, command injection, reflected/stored XSS, IDOR, SSRF). Never deploy."""
 import sqlite3
 import subprocess
 
 import os
 
+import requests
 from flask import Flask, Response, jsonify, redirect, request
 
 app = Flask(__name__)
@@ -12,6 +13,7 @@ DB.execute("CREATE TABLE users (id INTEGER PRIMARY KEY, name TEXT)")
 DB.executemany("INSERT INTO users (name) VALUES (?)", [("alice",), ("bob",)])
 PASSWORDS = {"alice": "alicepw", "bob": "bobpw"}
 NOTES = {"1": {"owner": "alice", "text": "alice private note"}, "2": {"owner": "bob", "text": "bob private note"}}
+COMMENTS = []
 
 
 @app.post("/api/search")
@@ -100,6 +102,27 @@ def note():
         return jsonify(error="login required"), 401
     n = NOTES.get(request.args.get("id", ""))  # IDOR: never checks that the caller owns the note
     return jsonify(n) if n else (jsonify(error="not found"), 404)
+
+
+@app.post("/comment")
+def post_comment():
+    COMMENTS.append(request.form.get("text", ""))
+    return jsonify(ok=True)
+
+
+@app.get("/comments")
+def list_comments():
+    return "<br>".join(COMMENTS)  # stored XSS: rendered back with no escaping
+
+
+@app.get("/fetch")
+def fetch():
+    url = request.args.get("url", "")
+    try:
+        r = requests.get(url, timeout=3)
+        return Response(r.text, mimetype="text/plain")
+    except requests.RequestException:  # SSRF: fetches any server-side URL the caller supplies
+        return Response("fetch failed", status=400)
 
 
 if __name__ == "__main__":

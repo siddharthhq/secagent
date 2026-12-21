@@ -3,10 +3,12 @@
 Each route: {"route", "methods", "params": [names], "locations": {name: query|form|json|path}, "file",
 "lines": (first, last) of the handler, "deps": [(file, first, last)] helper functions the handler calls}.
 
-Frameworks: Flask and FastAPI (Python, via ast), Express (JS/TS, via regex), plus OpenAPI 3.x / Swagger 2.0
-spec files already checked into the repo (any language; no running app needed). Django is not read yet.
+Frameworks: Flask, FastAPI and Django (Python, via ast), Express (JS/TS, via regex), plus OpenAPI 3.x /
+Swagger 2.0 spec files already checked into the repo (any language; no running app needed).
 shortcut: Express is read with regexes, not a parser, so unusual styles (routes built in loops, router
 objects mounted under a prefix) are missed or reported without the prefix.
+shortcut: Django view and include() resolution is name/dotted-path based, not a real Python import
+resolver (see `_resolve_include`, `_django_view_routes`); see their docstrings for the exact limits.
 """
 import ast
 import json
@@ -19,7 +21,7 @@ VERBS = {"get", "post", "put", "delete", "patch"}
 SKIP = {".git", ".venv", "venv", "node_modules", "tests", "test", "__pycache__", "dist", "build"}
 # <name> / <int:name> (Flask), {name} (FastAPI), :name (Express)
 PATH_PARAM = re.compile(r"<(?:[^:<>]+:)?([^<>]+)>|\{([^{}:]+)(?::[^{}]*)?\}|(?<=/):([A-Za-z_]\w*)")
-SOURCES = {"args": "query", "values": "query", "form": "form"}
+SOURCES = {"args": "query", "values": "query", "form": "form", "GET": "query", "POST": "form"}
 SCALARS = {"str", "int", "float", "bool", "None"}
 SKIP_ARGS = {"self", "cls", "request", "response", "db", "session", "background_tasks"}
 
@@ -181,6 +183,181 @@ def _python_routes(files: list[tuple[str, ast.AST, str]]) -> list[dict]:
                 deps = [d for d in _deps(fn, index) if not (d[0] == rel and d[1] == fn.lineno)]
                 out.append({"route": info[0], "methods": info[1], "params": sorted(locs), "locations": locs,
                             "file": rel, "lines": (fn.lineno, fn.end_lineno), "deps": deps})
+    out += _django_routes(files)
+    return out
+
+
+# ---------- Django ----------
+DJANGO_PATH_FUNCS = {"path", "re_path", "url"}
+DJANGO_NAMED_GROUP = re.compile(r"\(\?P<([A-Za-z_]\w*)>[^)]*\)")
+
+
+def _django_path_to_route(pattern: str) -> str:
+    """re_path()/url() regex -> a URL path secagent can send as a real request: named groups
+    (?P<name>...) become <name> (the same placeholder syntax path() and Flask already use); a leading
+    ^ and trailing $ are stripped.
+    shortcut: regex syntax outside a named group (e.g. a bare \\d+ with no (?P<name>...) around it) is
+    passed through unchanged and would not form a sendable URL; real Django URLconfs put the matching
+    part of the path inside a named group, so this covers the common case."""
+    pattern = DJANGO_NAMED_GROUP.sub(lambda m: f"<{m.group(1)}>", pattern)
+    if pattern.startswith("^"):
+        pattern = pattern[1:]
+    if pattern.endswith("$"):
+        pattern = pattern[:-1]
+    return pattern
+
+
+def _django_join(prefix: str, seg: str) -> str:
+    prefix, seg = prefix.rstrip("/"), seg.lstrip("/")
+    joined = f"{prefix}/{seg}" if seg else (prefix or "/")
+    return joined if joined.startswith("/") else "/" + joined
+
+
+def _flatten_list(node) -> list:
+    """urlpatterns = [...] or urlpatterns = [...] + other.urlpatterns; only literal list concatenation."""
+    if isinstance(node, ast.List):
+        return node.elts
+    if isinstance(node, ast.BinOp) and isinstance(node.op, ast.Add):
+        return _flatten_list(node.left) + _flatten_list(node.right)
+    return []
+
+
+def _urlpatterns(tree) -> list | None:
+    for n in ast.walk(tree):
+        if isinstance(n, ast.Assign) and any(isinstance(t, ast.Name) and t.id == "urlpatterns" for t in n.targets):
+            return _flatten_list(n.value)
+    return None
+
+
+def _module_funcs(files) -> dict:
+    out: dict[str, list] = {}
+    for rel, tree, _ in files:
+        for node in tree.body:
+            if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)):
+                out.setdefault(node.name, []).append((rel, node))
+    return out
+
+
+def _as_include_dotted(el) -> str | None:
+    if not (isinstance(el, ast.Call) and len(el.args) >= 2):
+        return None
+    view = el.args[1]
+    if not (isinstance(view, ast.Call) and view.args and
+            getattr(view.func, "id", getattr(view.func, "attr", "")) == "include"):
+        return None
+    a0 = view.args[0]
+    if isinstance(a0, ast.Tuple) and a0.elts:
+        a0 = a0.elts[0]
+    return _const_str(a0)
+
+
+def _resolve_include(dotted: str, trees: dict) -> str | None:
+    """include("app.urls") -> file, best-effort.
+    shortcut: not a real Python import resolver (no sys.path, no namespace/re-exported packages). Tries
+    the dotted path turned into a file path relative to the repo root first (app.urls -> app/urls.py);
+    if that is not among the parsed files, falls back to any urls.py inside a directory named after the
+    dotted path's app segment. An unusual project layout can resolve to the wrong file or to none."""
+    candidate = dotted.replace(".", "/") + ".py"
+    if candidate in trees:
+        return candidate
+    parts = dotted.split(".")
+    app = parts[-2] if len(parts) >= 2 and parts[-1] == "urls" else parts[-1]
+    matches = [r for r in trees if r == f"{app}/urls.py" or r.endswith(f"/{app}/urls.py")]
+    return matches[0] if matches else None
+
+
+def _django_fbv_methods(fn) -> list[str]:
+    """Function-based views answer any method unless narrowed by @require_GET / @require_POST /
+    @require_http_methods([...]); default GET, same default Flask's bare @app.route uses."""
+    for dec in fn.decorator_list:
+        call = dec if isinstance(dec, ast.Call) else None
+        target = call.func if call else dec
+        name = getattr(target, "id", None) or getattr(target, "attr", None)
+        if name == "require_GET":
+            return ["GET"]
+        if name == "require_POST":
+            return ["POST"]
+        if name == "require_http_methods" and call and call.args and isinstance(call.args[0], (ast.List, ast.Tuple)):
+            methods = [v.upper() for e in call.args[0].elts if (v := _const_str(e))]
+            if methods:
+                return methods
+    return ["GET"]
+
+
+def _django_view_routes(view, full: str, funcs: dict, classes: dict) -> list[dict]:
+    if isinstance(view, ast.Call) and isinstance(view.func, ast.Attribute) and view.func.attr == "as_view":
+        base = view.func.value  # bare ClassName.as_view() or module-qualified views.ClassName.as_view()
+        cname = base.id if isinstance(base, ast.Name) else base.attr if isinstance(base, ast.Attribute) else None
+        entry = classes.get(cname) if cname else None
+        if not entry:
+            return []
+        cfile, cls = entry
+        out = []
+        for m in cls.body:
+            if isinstance(m, (ast.FunctionDef, ast.AsyncFunctionDef)) and m.name in VERBS:
+                locs = {p: "path" for p in path_names(full)}
+                locs.update({k: v for k, v in _locations(m).items() if k not in locs})
+                out.append({"route": full, "methods": [m.name.upper()], "params": sorted(locs),
+                            "locations": locs, "file": cfile, "lines": (m.lineno, m.end_lineno), "deps": []})
+        return out
+    name = view.attr if isinstance(view, ast.Attribute) else view.id if isinstance(view, ast.Name) else None
+    if not name or name not in funcs:
+        return []
+    out = []
+    for vfile, fn in funcs[name]:
+        locs = {p: "path" for p in path_names(full)}
+        locs.update({k: v for k, v in _locations(fn).items() if k not in locs})
+        out.append({"route": full, "methods": _django_fbv_methods(fn), "params": sorted(locs),
+                    "locations": locs, "file": vfile, "lines": (fn.lineno, fn.end_lineno), "deps": []})
+    return out
+
+
+def _walk_urlpatterns(rel, elts, prefix, trees, url_lists, funcs, classes, visiting: set) -> list[dict]:
+    out = []
+    for el in elts:
+        if not (isinstance(el, ast.Call) and len(el.args) >= 2):
+            continue
+        fname = getattr(el.func, "id", getattr(el.func, "attr", ""))
+        if fname not in DJANGO_PATH_FUNCS:
+            continue
+        pattern = _const_str(el.args[0])
+        if pattern is None:
+            continue
+        if fname in ("re_path", "url"):
+            pattern = _django_path_to_route(pattern)
+        full = _django_join(prefix, pattern)
+        dotted = _as_include_dotted(el)
+        if dotted:
+            target = _resolve_include(dotted, trees)
+            if target and target in url_lists and target not in visiting:
+                out += _walk_urlpatterns(target, url_lists[target], full, trees, url_lists, funcs, classes,
+                                          visiting | {target})
+            continue
+        out += _django_view_routes(el.args[1], full, funcs, classes)
+    return out
+
+
+def _django_routes(files: list[tuple[str, ast.AST, str]]) -> list[dict]:
+    """Django urls.py -> views.py, across files: resolves include() chains to build full paths, then
+    function-based and class-based views for their params. Not run through a Django settings module, so
+    this is pure ast parsing like the rest of this file -- no DB, no app import."""
+    trees = {rel: tree for rel, tree, _ in files}
+    url_lists = {rel: elts for rel, tree in trees.items() if (elts := _urlpatterns(tree)) is not None}
+    if not url_lists:
+        return []
+    funcs = _module_funcs(files)
+    classes = {c.name: (rel, c) for rel, tree, _ in files for c in ast.walk(tree) if isinstance(c, ast.ClassDef)}
+    included = set()
+    for elts in url_lists.values():
+        for el in elts:
+            dotted = _as_include_dotted(el)
+            target = _resolve_include(dotted, trees) if dotted else None
+            if target:
+                included.add(target)
+    roots = [r for r in url_lists if r not in included] or list(url_lists)
+    out = []
+    for root in roots:
+        out += _walk_urlpatterns(root, url_lists[root], "", trees, url_lists, funcs, classes, {root})
     return out
 
 

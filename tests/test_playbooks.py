@@ -23,13 +23,18 @@ FIXES = [  # (old, new) applied to a copy of the fixture
      "from markupsafe import escape\n    return f\"<h1>Hello {escape(request.args.get('name', ''))}</h1>\""),
     ("    n = NOTES.get(request.args.get(\"id\", \"\"))  # IDOR: never checks that the caller owns the note\n    return jsonify(n) if n else (jsonify(error=\"not found\"), 404)",
      "    n = NOTES.get(request.args.get(\"id\", \"\"))\n    if n and n[\"owner\"] != auth[len(\"Bearer tok-\"):]:\n        return jsonify(error=\"forbidden\"), 403\n    return jsonify(n) if n else (jsonify(error=\"not found\"), 404)"),
+    ("open(os.path.join(\"/app/docs\", name)).read()",
+     "open(os.path.join(\"/app/docs\", os.path.basename(name))).read()"),
+    ("return redirect(request.args.get(\"next\", \"/home\"))",
+     "n = request.args.get(\"next\", \"/home\")\n    return redirect(n if n.startswith(\"/\") and not n.startswith((\"//\", \"/\\\\\")) else \"/home\")"),
     # the {q} query (JSON body route); the {name} fix above already covers both /user and /product/<name>
     ("DB.execute(f\"SELECT id, name FROM users WHERE name = '{q}'\")",
      "DB.execute(\"SELECT id, name FROM users WHERE name = ?\", (q,))"),
 ]
 TARGETS = [("sqli", "/user", "name", "alice"), ("cmdi", "/ping", "host", "localhost"),
            ("xss", "/greet", "name", "hello"), ("idor", "/note", "id", ""),
-           ("sqli", "/api/search", "q", "alice"), ("sqli", "/product/<name>", "name", "alice")]
+           ("sqli", "/api/search", "q", "alice"), ("sqli", "/product/<name>", "name", "alice"),
+           ("pathtrav", "/file", "name", "readme.txt"), ("redirect", "/go", "next", "/home")]
 
 
 def ctx_for(repo, route, param):

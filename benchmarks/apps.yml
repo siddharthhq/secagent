@@ -3,7 +3,7 @@
 # and are not counted as misses. `clean: true` apps must produce zero findings (false-positive check).
 - name: own-fixture
   path: tests/fixtures/vulnapp
-  expected: [[sqli, /user], [sqli, /api/search], [sqli, "/product/<name>"], [sqli, /api/orders], [cmdi, /ping], [xss, /greet], [idor, /note]]
+  expected: [[sqli, /user], [sqli, /api/search], [sqli, "/product/<name>"], [sqli, /api/orders], [cmdi, /ping], [xss, /greet], [idor, /note], [pathtrav, /file], [redirect, /go]]
 - name: AntonyNRM/vulnerable-flask-app
   git: https://github.com/AntonyNRM/vulnerable-flask-app
   commit: 7a12a015d0fc0d028be5cf492db822bce9af45ba

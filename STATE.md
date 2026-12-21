@@ -1,7 +1,7 @@
 # STATE.md: where the project stands
 
 Last updated: 2026-12-20 (evening). Update this file whenever you finish or start something.
-Tests: 76 passing (`.venv/bin/pytest -q`, about 2.5 min with Docker).
+Tests: 81 passing (`.venv/bin/pytest -q`, about 2.5 min with Docker).
 
 ## Environment
 - Machine: 8GB Apple Silicon Mac. Docker via Colima (2 CPU, 3GB). Colima does NOT auto-start after a reboot
@@ -64,6 +64,12 @@ on testbed PR #8: comment posted, no key needed), benchmark (`benchmarks/run.py`
 "videvelopers/Vulnerable-Flask-App" runs were really `AntonyNRM/vulnerable-flask-app` (names differ only in case, folders collided on macOS); corrected.
 Skipped: animated demo (no recorder here; README has real captured output instead).
 Next per plan: Milestone 2 (static layer: OSV deps, secrets, Dockerfile rules; more playbooks; Django/Compose/live Express+FastAPI), then Milestone 3.
+
+## 0.2 plan, Milestone 2 progress (2026-12-21)
+Done: static layer (`secagent/static/`: secrets with masked output, Dockerfile rules, OSV dependency advisories grouped per package; no sandbox or model;
+works on non-web repos; `secagent probe --static-only`), two more playbooks (`pathtrav`, `redirect`; proven and fixed on the fixture).
+Verified on real data: OSV against we45's requirements gave 15 grouped findings (was 163 before grouping). Not done yet: SSRF, JWT bypass, stored XSS,
+Django extractor, Docker Compose, live Express/FastAPI attack, dependency-bump fix PRs.
 
 ## Open
 - `we45/Vulnerable-Flask-App` model run (2026-12-20, Gemini chain, third-party code, scan finished 39/39): SQLi on `/search` **fixed and gate-verified** (local report + fix branch only, nothing pushed upstream). The 404-handler XSS stayed `unfixed` with no gate reason recorded (likely the loop ended before a verified patch); next step is to read that run's transcript. Slow: the Python 2.7 image rebuilds on every verify.

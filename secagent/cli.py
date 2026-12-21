@@ -80,7 +80,7 @@ def cmd_status(a):
 def cmd_probe(a):
     """Model-free, stateless scan of a folder or git URL; prints findings, optionally writes SARIF/HTML."""
     import tempfile
-    from . import export, scan
+    from . import export, scan, static
     from .runner import detect, sandbox
 
     src, tmp = a.source, None
@@ -88,13 +88,18 @@ def cmd_probe(a):
         tmp = tempfile.mkdtemp(prefix="secagent-probe-")
         github.clone(src, Path(tmp) / "repo")
         src = str(Path(tmp) / "repo")
+    found = static.scan(src)  # no sandbox needed: secrets, Dockerfile rules, vulnerable dependencies
     try:
-        found = scan.probe_path(src)
+        if not a.static_only:
+            found += scan.probe_path(src)
     except (detect.Unsupported, sandbox.SandboxError) as e:
-        sys.exit(f"cannot run: {e}")
+        print(f"dynamic checks skipped: {e}")  # static results are still worth reporting
     finally:
         if tmp:
             shutil.rmtree(tmp, ignore_errors=True)
+    for f in found:
+        if f.get("kind") == "static":
+            print(f"  FOUND {f['label']}: {f['file']}:{f['line']}")
     export.write(found, a.sarif, a.html)
     print(f"{len(found)} confirmed finding(s)")
     if a.json:
@@ -129,6 +134,7 @@ def main(argv=None):
     s = sub.add_parser("status"); s.set_defaults(fn=cmd_status)
     s = sub.add_parser("probe", help="scan a folder or git URL with no model and no linking; prints confirmed findings")
     s.add_argument("source"); s.add_argument("--sarif"); s.add_argument("--html"); s.add_argument("--json", metavar="FILE", help="write findings as JSON")
+    s.add_argument("--static-only", action="store_true", help="skip the sandbox; secrets, Dockerfile and dependency checks only")
     s.add_argument("--fail-on-findings", action="store_true", help="exit 1 if anything is confirmed (for CI)")
     s.set_defaults(fn=cmd_probe)
     s = sub.add_parser("report", help="export a linked repo's fixed findings as HTML or SARIF")

@@ -29,11 +29,11 @@ SPECS = [
      "parameters": {"type": "object", "properties": {"path": {"type": "string"},
                                                      "params": {"type": "object"}}, "required": ["path"]}},
     {"name": "run_playbook",
-     "description": "Run an attack playbook (sqli, cmdi, xss or idor) against one route/param to prove the "
+     "description": "Run an attack playbook (sqli, cmdi, xss, idor, pathtrav or redirect) against one route/param to prove the "
                     "vulnerability. legit_value must be a normal value the route accepts. Omit payload to try "
                     "the built-in payloads.",
      "parameters": {"type": "object", "properties": {
-         "playbook": {"type": "string", "enum": ["sqli", "cmdi", "xss", "idor"]},
+         "playbook": {"type": "string", "enum": ["sqli", "cmdi", "xss", "idor", "pathtrav", "redirect"]},
          "route": {"type": "string"}, "param": {"type": "string"},
          "payload": {"type": "string"}, "legit_value": {"type": "string"}},
          "required": ["route", "param"]}},

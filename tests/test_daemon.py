@@ -48,7 +48,7 @@ def item():
     assert daemon.tick_repo("demo", None, say) == "incremental"
     sha = github.head_sha(store.get_repo("demo")["path"])
     done, total = store.progress("demo", sha)
-    assert (done, total) == (3, 3)  # only the new route is in scope; /user was not touched
+    assert (done, total) == (5, 5)  # one probe per attack type; only the new route is in scope; /user was not touched
     assert store.items_with_status("demo", sha, "clean")[0]["route"] == "/item"
     assert not store.items_with_status("demo", sha, "known")  # untouched routes are not re-tested at all
     assert daemon.tick_repo("demo", None, say) == "idle"

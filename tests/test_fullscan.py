@@ -55,11 +55,11 @@ def test_scan_resumes_after_budget_runs_out(tmp_path, monkeypatch):
 
     # run 1: LLM budget of zero. The probe still classifies the route and leaves it waiting.
     out = scan.full_scan("demo", complete=None, max_fixes=0, log=lambda *_: None)
-    assert out["waiting"] == 1 and out["done"] == 2 and out["total"] == 3 and out["fixed"] == 0
+    assert out["waiting"] == 1 and out["done"] == 4 and out["total"] == 5 and out["fixed"] == 0
 
     # run 2 (a 'restart'): the probe is not repeated, the waiting candidate gets fixed.
     out = scan.full_scan("demo", complete=fix_model(), log=lambda *_: None)
-    assert out["fixed"] == 1 and out["done"] == out["total"] == 3
+    assert out["fixed"] == 1 and out["done"] == out["total"] == 5
 
     # run 3: nothing left, and the model is never called.
     out = scan.full_scan("demo", complete=None, log=lambda *_: None)

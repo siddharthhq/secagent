@@ -57,7 +57,7 @@ def main():
     exp = sum(r["expected"] for r in results)
     hit = sum(r["found"] for r in results)
     fp = sum(len(r["unlisted"]) for r in results if r["clean"])
-    print(f"\n| app | found / known | missed | unlisted findings | seconds |\n|---|---|---|---|---|")
+    print("\n| app | found / known | missed | unlisted findings | seconds |\n|---|---|---|---|---|")
     for r in results:
         note = r["error"] or ""
         print(f"| {r['app']} | {r['found']} / {r['expected']} | {', '.join(f'{p} {x}' for p, x in r['missed']) or '-'} | "

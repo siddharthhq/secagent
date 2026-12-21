@@ -51,7 +51,7 @@ def test_mongodb_connection_string_password_is_redacted():
 def test_generic_key_value_secret_is_redacted():
     out = redact.redact(f'API_KEY = "{GENERIC_SECRET}"')
     assert GENERIC_SECRET not in out and "[REDACTED:hardcoded-secret]" in out
-    assert out == f'API_KEY = "[REDACTED:hardcoded-secret]"'
+    assert out == 'API_KEY = "[REDACTED:hardcoded-secret]"'
 
 
 def test_placeholder_values_are_not_redacted():

@@ -99,8 +99,6 @@ def cmd_probe(a):
     print(f"{len(found)} confirmed finding(s)")
     if a.json:
         Path(a.json).write_text(json.dumps(found, indent=2))
-    for f in found:
-        print(f"  {f['label']}: {f['method']} {f['route']} ({f['param']}) at {f['file']}:{f['line']}")
     sys.exit(1 if (found and a.fail_on_findings) else 0)
 
 

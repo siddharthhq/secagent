@@ -1,7 +1,7 @@
 # STATE.md: where the project stands
 
 Last updated: 2026-12-20 (evening). Update this file whenever you finish or start something.
-Tests: 73 passing (`.venv/bin/pytest -q`, about 2.5 min with Docker).
+Tests: 76 passing (`.venv/bin/pytest -q`, about 2.5 min with Docker).
 
 ## Environment
 - Machine: 8GB Apple Silicon Mac. Docker via Colima (2 CPU, 3GB). Colima does NOT auto-start after a reboot
@@ -38,7 +38,7 @@ Gemini flash 503s under load, so the lite model is its fallback. Gemini 3 tool c
 back (`extra_content`); handled in `llm._to_openai`. Model names come from the live `/models` list on 2026-12-20; they may change.
 Testbed state lives in a throwaway `SECAGENT_HOME` in the scratchpad; relink to rescan.
 
-## Test on a repo with no Dockerfile (2026-12-20, `videvelopers/Vulnerable-Flask-App`, 27 targets, local report only)
+## Test on a repo with no Dockerfile (2026-12-20, `AntonyNRM/vulnerable-flask-app`, 27 targets, local report only)
 A plain Flask repo with `requirements.txt` now gets a generated throwaway Dockerfile (`detect._flask_module`, Flask apps whose
 entry file is app/wsgi/main/server/run/application.py). Findings from this run, all fixed with tests:
 - `/query` SQLi was missed because it returns `{"result": [...]}`; the row counter now counts lists wrapped in objects.
@@ -57,6 +57,13 @@ CI workflow, SECURITY/CONTRIBUTING/CHANGELOG, README rewritten for users. Securi
 delete an arbitrary folder, a source starting with `-` was parsed as a git option, `http_request` and route paths like `@evil.com/x` could send
 requests off the sandbox (SSRF). All fixed with tests.
 Not done: PyPI upload (needs the owner's PyPI account), making the repo public, a tagged release.
+
+## 0.2 plan, Milestone 1 (done 2026-12-21)
+`secagent probe` (model-free, stateless), `secagent report` (HTML + SARIF, `secagent/export.py`), composite GitHub Action (`action.yml`, verified for real
+on testbed PR #8: comment posted, no key needed), benchmark (`benchmarks/run.py`, 11/12 known, 0 false positives; pinned commits). NOTE: the earlier
+"videvelopers/Vulnerable-Flask-App" runs were really `AntonyNRM/vulnerable-flask-app` (names differ only in case, folders collided on macOS); corrected.
+Skipped: animated demo (no recorder here; README has real captured output instead).
+Next per plan: Milestone 2 (static layer: OSV deps, secrets, Dockerfile rules; more playbooks; Django/Compose/live Express+FastAPI), then Milestone 3.
 
 ## Open
 - `we45/Vulnerable-Flask-App` model run (2026-12-20, Gemini chain, third-party code, scan finished 39/39): SQLi on `/search` **fixed and gate-verified** (local report + fix branch only, nothing pushed upstream). The 404-handler XSS stayed `unfixed` with no gate reason recorded (likely the loop ended before a verified patch); next step is to read that run's transcript. Slow: the Python 2.7 image rebuilds on every verify.

@@ -1,0 +1,20 @@
+# Ground truth for `python benchmarks/run.py`. `expected` lists only vulnerabilities of the four classes secagent targets
+# (sqli, cmdi, xss, idor) that were verified by reading the code. Other bugs in these apps (deserialization, XXE, ...) are out of scope
+# and are not counted as misses. `clean: true` apps must produce zero findings (false-positive check).
+- name: own-fixture
+  path: tests/fixtures/vulnapp
+  expected: [[sqli, /user], [sqli, /api/search], [sqli, "/product/<name>"], [sqli, /api/orders], [cmdi, /ping], [xss, /greet], [idor, /note]]
+- name: AntonyNRM/vulnerable-flask-app
+  git: https://github.com/AntonyNRM/vulnerable-flask-app
+  commit: 7a12a015d0fc0d028be5cf492db822bce9af45ba
+  expected: [[sqli, /login], [sqli, /query], [cmdi, /ping]]
+- name: we45/Vulnerable-Flask-App
+  git: https://github.com/we45/Vulnerable-Flask-App
+  commit: b6a4f97afd466e83e1f60781494252dec1c37039
+  config: {port: 5050, auth: {login: {route: /login, body: json, fields: {username: admin, password: admin123}}, token: "header:Authorization", header: "Authorization: {token}"}}
+  expected: [[sqli, /search], [xss, "/get/<cust_id>"]]
+  note: only two findings were verified by hand; this list is not the app's full set, so recall here is a lower bound on what we know
+- name: clean-app
+  path: benchmarks/clean_app
+  clean: true
+  expected: []

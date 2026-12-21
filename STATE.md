@@ -2,7 +2,7 @@
 
 Last updated: 2026-12-21. Update this file whenever you finish or start something. Backlog is in `TODO.md`, rules in `AGENTS.md`.
 Release: **0.2.0**, public at github.com/siddharthhq/secagent (MIT), CI green (Ubuntu, Python 3.10 and 3.12, includes Docker tests).
-Tests: 86 (`.venv/bin/pytest -q`, about 7 min with Docker; non-Docker tests take seconds). Benchmark: 20/21 known vulns, 0 false positives.
+Tests: 89 (`.venv/bin/pytest -q`, about 7 min with Docker; non-Docker tests take seconds). Benchmark: 20/21 known vulns, 0 false positives.
 
 ## What it is
 Link a repo (or just `probe` a folder/URL) -> read routes -> attack the app in a no-egress Docker sandbox -> a model writes a minimal fix ->
@@ -12,7 +12,7 @@ sandbox or model. Local, bring-your-own-key, zero hosting cost. Detection is det
 ## Done (all tested; most also verified on real apps or real GitHub)
 - **Core**: CLI (`link unlink scan status daemon probe report doctor`, `--version`, `--max-fixes`), SQLite state, per-repo scan lock, clean errors.
 - **Sandbox**: internal Docker network + socat proxy (no egress, tested), resource limits, cap-drop, app restart before POST/PUT/PATCH probes, auto Dockerfile for plain Flask apps.
-- **Attacks (6 + blind)**: SQLi, command injection, reflected XSS, IDOR, path traversal, open redirect; SQLi/cmdi also found blind by timing (`sleep 3`; SQLi timing needs MySQL/Postgres, not SQLite).
+- **Attacks (7 + blind)**: SQLi, command injection, reflected XSS, IDOR, path traversal, open redirect, JWT auth bypass (`alg: none` forgery of the real bearer token from `auth:`, one probe per route regardless of params); SQLi/cmdi also found blind by timing (`sleep 3`; SQLi timing needs MySQL/Postgres, not SQLite).
 - **Static layer** (`secagent/static/`): masked secrets, Dockerfile misconfig rules, OSV advisories grouped per package. `probe --static-only`; works on non-web repos.
 - **Routes**: Flask, FastAPI (signature + pydantic, models across files, `Annotated[..., Depends()]`), Express (regex); inputs in query/form/JSON/path; handler line ranges and a name-based helper call graph.
 - **Auth for protected routes**: `.secagent.yml` `auth:` block (register optional; token from header/cookie/JSON), auto re-login on 401.
@@ -31,6 +31,7 @@ sandbox or model. Local, bring-your-own-key, zero hosting cost. Detection is det
 - OSV against real requirements files; private/public detection against real GitHub; PR watching on real GitHub.
 
 ## Not verified / known weak spots
+- JWT playbook (`secagent/playbooks/jwt.py`) is verified only against its own fixture (`tests/fixtures/jwtapp`, Docker tests), not a real app: alg=none forgery is the classic attack but no real vulnerable JWT app has been tried yet.
 - Anthropic and OpenCode backends never run live (no Anthropic key; OpenCode free API returns 429, its free allowance is tied to the app).
 - Gate cannot tell a safe fix from a disabled feature; humans must review every PR.
 - Flask-only auto Dockerfile; no Django/Compose; Express handlers have no call graph; free tiers are tiny (OpenRouter about 50/day, Gemini flash daily cap hit).

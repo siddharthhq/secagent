@@ -1,0 +1,6 @@
+auth:
+  login:
+    route: /login
+    body: json
+    fields: {username: alice, password: alicepw}
+  token: "json:token"

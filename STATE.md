@@ -1,97 +1,52 @@
 # STATE.md: where the project stands
 
-Last updated: 2026-12-20 (evening). Update this file whenever you finish or start something.
-Tests: 85 passing (`.venv/bin/pytest -q`, about 2.5 min with Docker).
+Last updated: 2026-12-21. Update this file whenever you finish or start something. Backlog is in `TODO.md`, rules in `AGENTS.md`.
+Release: **0.2.0**, public at github.com/siddharthhq/secagent (MIT), CI green (Ubuntu, Python 3.10 and 3.12, includes Docker tests).
+Tests: 86 (`.venv/bin/pytest -q`, about 7 min with Docker; non-Docker tests take seconds). Benchmark: 20/21 known vulns, 0 false positives.
 
-## Environment
-- Machine: 8GB Apple Silicon Mac. Docker via Colima (2 CPU, 3GB). Colima does NOT auto-start after a reboot
-  (user can run `brew services start colima`). If Docker is down the daemon logs "cannot run" errors.
-- Daemon: launchd `com.secagent.daemon` is installed and running (installed by the user's permission). It uses
-  `~/secagent/.venv/bin/python`; if the venv moves, re-run `secagent daemon install`. **No repos are linked, so it is idle.**
-- GitHub: `gh` is logged in as `siddharthhq` (confirmed by the user) with `repo` scope. `--open-prs` and `--watch-prs`
-  use it (or `GITHUB_TOKEN`); neither has been run against real GitHub yet.
-- Keys: `~/.secagent/keys.env` has OpenRouter, OpenCode and Gemini keys set. No Anthropic key. Never print them.
-- `~/secagent` is a git repo with no commits (created as a side effect; harmless).
+## What it is
+Link a repo (or just `probe` a folder/URL) -> read routes -> attack the app in a no-egress Docker sandbox -> a model writes a minimal fix ->
+replay the attack to verify -> report + local fix branch or draft PR. Plus a static layer (secrets, Dockerfile rules, OSV dependencies) that needs no
+sandbox or model. Local, bring-your-own-key, zero hosting cost. Detection is deterministic; the model only confirms and patches.
 
-## Done and tested
-CLI, sandbox (internal network, no egress, limits, reset between risky probes), 4 playbooks, request delivery via
-query/form/JSON/path, route extraction (Flask, FastAPI, Express), call-graph helper mapping, resumable full scan,
-agent loop + tools, patch gate, reports and fix branches with dedupe, daemon (first-attach scan, merge polling by
-SHA, no-model regression replay, PR scanning report-only), draft-PR step, auto-login with auto re-login,
-launchd service, README, TODO.
+## Done (all tested; most also verified on real apps or real GitHub)
+- **Core**: CLI (`link unlink scan status daemon probe report doctor`, `--version`, `--max-fixes`), SQLite state, per-repo scan lock, clean errors.
+- **Sandbox**: internal Docker network + socat proxy (no egress, tested), resource limits, cap-drop, app restart before POST/PUT/PATCH probes, auto Dockerfile for plain Flask apps.
+- **Attacks (6 + blind)**: SQLi, command injection, reflected XSS, IDOR, path traversal, open redirect; SQLi/cmdi also found blind by timing (`sleep 3`; SQLi timing needs MySQL/Postgres, not SQLite).
+- **Static layer** (`secagent/static/`): masked secrets, Dockerfile misconfig rules, OSV advisories grouped per package. `probe --static-only`; works on non-web repos.
+- **Routes**: Flask, FastAPI (signature + pydantic, models across files, `Annotated[..., Depends()]`), Express (regex); inputs in query/form/JSON/path; handler line ranges and a name-based helper call graph.
+- **Auth for protected routes**: `.secagent.yml` `auth:` block (register optional; token from header/cookie/JSON), auto re-login on 401.
+- **Agent**: bounded loop (8 steps), tools (paged read_file, search_code, http_request with host-escape guard, run_playbook, apply_patch keeps CRLF, verify_fix). Gate: exploit fails, legit request works, repo tests pass, one file, 30 lines max; warns (low confidence) when a patch deletes the sink call.
+- **Providers**: Anthropic -> Gemini (flash) -> Gemini lite -> Groq -> OpenRouter -> OpenCode, fall-through on 429/5xx/malformed output; Gemini 3 `thought_signature` echoed back.
+- **Privacy guard**: private GitHub repos go to Anthropic only unless `allow_providers` in `.secagent.yml`.
+- **Daemon**: first-attach full scan, merge polling by SHA, line-scoped incremental scans, model-free regression replay, PR watching (report-only), launchd service (installed, idle).
+- **Outputs**: `.md` + `.patch` reports, local `secagent/fix-*` branch, opt-in draft PRs (never merges), HTML + SARIF export, failed-attempt transcripts in `reports/<repo>/failed-*.txt`.
+- **Delivery**: composite GitHub Action (`action.yml`, no key needed: PR comment + SARIF + HTML artifact), benchmark (`benchmarks/`), README/SECURITY/CONTRIBUTING/CHANGELOG, CI, wheel + GitHub release.
+- Security fixes from reviewing own code: `link --name ../x` deleted arbitrary folders, git option injection via source, SSRF via `@host` paths. All fixed with tests.
 
-## Verified for real (2026-12-20)
-- Test repo `siddharthhq/secagent-testbed` (private, owned by the user, holds only the deliberately vulnerable fixture app).
-  `secagent link <url> --open-prs --watch-prs` + `secagent scan` with OpenRouter: cloned a private repo, probed 31 targets,
-  model fixed and gate-verified XSS (/greet), IDOR (/note), command injection (/ping), SQLi (/api/search);
-  each opened a **draft PR from a `secagent/fix-*` branch** (PRs 1-4, nothing merged).
-- PR watching against real GitHub: the daemon listed the 4 open PRs, scanned each once (report-only), skipped them on rerun.
-- Express/FastAPI extractors run on real apps (`cr0hn/vulnerable-node`: 50 routes, `tiangolo/full-stack-fastapi-template`: 23);
-  that exposed two FastAPI bugs (Annotated Depends, models imported from other files), now fixed with a test.
-- Earlier: real app `we45/Vulnerable-Flask-App` with an `auth:` block: probes found a SQLi on `/search` and an XSS in its 404 handler (no model fix yet).
+## Verified for real
+- `siddharthhq/secagent-testbed` (private, owner's, deliberately vulnerable app): 7 fixes verified, 7 draft PRs (#1-#7), none merged. PR #8 is a regular PR that tried the Action (comment posted, 7 findings).
+- we45/Vulnerable-Flask-App: SQLi `/search` fixed and verified; 404-handler XSS **still unfixed** (weak `gemini-lite` ran out of steps when flash quota was gone).
+- AntonyNRM/vulnerable-flask-app @7a12a015: `/query` SQLi fixed; `/ping` blind cmdi found and "fixed", but the patch **removed the real ping call** (gate passed it, flagged low confidence now); `/login` SQLi **missed** (answers 401 either way).
+- OSV against real requirements files; private/public detection against real GitHub; PR watching on real GitHub.
 
-## Testbed result (complete)
-All 31 targets on `siddharthhq/secagent-testbed` done: 7 findings (XSS, IDOR, cmdi, 4x SQLi) fixed and gate-verified, 7 draft PRs
-(#1-#7), none merged. Models used: OpenRouter free (PRs 1-4), Gemini (PRs 5-7). Provider chain is now
-Anthropic -> gemini (`gemini-flash-latest`) -> gemini-lite (`gemini-flash-lite-latest`) -> groq -> openrouter -> opencode.
-Gemini flash 503s under load, so the lite model is its fallback. Gemini 3 tool calls carry a `thought_signature` that must be echoed
-back (`extra_content`); handled in `llm._to_openai`. Model names come from the live `/models` list on 2026-12-20; they may change.
-Testbed state lives in a throwaway `SECAGENT_HOME` in the scratchpad; relink to rescan.
+## Not verified / known weak spots
+- Anthropic and OpenCode backends never run live (no Anthropic key; OpenCode free API returns 429, its free allowance is tied to the app).
+- Gate cannot tell a safe fix from a disabled feature; humans must review every PR.
+- Flask-only auto Dockerfile; no Django/Compose; Express handlers have no call graph; free tiers are tiny (OpenRouter about 50/day, Gemini flash daily cap hit).
+- The launchd daemon has never done real work (nothing linked in the real `~/.secagent`).
+- One flake seen once in `tests/test_probe_export.py::test_probe_finds_the_planted_bugs...` (cause unknown, passed 4 times since): suspect Colima slowness.
+- Benchmark is small and partly self-authored; the we45 list is only the two hand-verified findings.
 
-## Test on a repo with no Dockerfile (2026-12-20, `AntonyNRM/vulnerable-flask-app`, 27 targets, local report only)
-A plain Flask repo with `requirements.txt` now gets a generated throwaway Dockerfile (`detect._flask_module`, Flask apps whose
-entry file is app/wsgi/main/server/run/application.py). Findings from this run, all fixed with tests:
-- `/query` SQLi was missed because it returns `{"result": [...]}`; the row counter now counts lists wrapped in objects.
-- The model's patch failed the gate (233 changed lines) because the file used CRLF and `apply_patch` rewrote every line; it now keeps line endings.
-- A sandbox failure (`SandboxError`) crashed `scan` with a traceback; it now prints `cannot run: <reason>`.
-Result: `/query` SQLi fixed and verified (2-line patch, local branch only). **Missed at first**: `/login` SQLi (401 either way; still missed) and `/ping` command injection (blind `os.system`). Time-based probes
-(`base.slower`, `sleep 3` payloads, cmdi + MySQL/Postgres SQLi; SQLite has no sleep) now find the `/ping` one; the model fixed it, **but the patch
-removed the real `ping` call and returns a fake message**: the gate passes it (attack gone, route still answers) yet the feature is disabled.
-Known weakness: the gate cannot tell a safe fix from a removed feature. Humans must review every PR.
-Also tried and unsupported: `manuelz120/extremely-vulnerable-flask-app` (nginx+uwsgi, compose, DB seeding) and the user's own repos (no Docker, not web apps).
-
-## Productionisation pass (2026-12-21)
-Done: MIT license, pyproject metadata (wheel builds and installs in a clean venv, smoke-run link+scan with no keys), `secagent doctor`,
-`--version`, `--max-fixes`, per-repo scan lock, clean errors for git/docker failures, gate warns when a patch deletes the sink (low confidence),
-CI workflow, SECURITY/CONTRIBUTING/CHANGELOG, README rewritten for users. Security fixes found by reviewing own code: `link --name ../x` could
-delete an arbitrary folder, a source starting with `-` was parsed as a git option, `http_request` and route paths like `@evil.com/x` could send
-requests off the sandbox (SSRF). All fixed with tests.
-Not done: PyPI upload (needs the owner's PyPI account), making the repo public, a tagged release.
-
-## 0.2 plan, Milestone 1 (done 2026-12-21)
-`secagent probe` (model-free, stateless), `secagent report` (HTML + SARIF, `secagent/export.py`), composite GitHub Action (`action.yml`, verified for real
-on testbed PR #8: comment posted, no key needed), benchmark (`benchmarks/run.py`, 11/12 known, 0 false positives; pinned commits). NOTE: the earlier
-"videvelopers/Vulnerable-Flask-App" runs were really `AntonyNRM/vulnerable-flask-app` (names differ only in case, folders collided on macOS); corrected.
-Skipped: animated demo (no recorder here; README has real captured output instead).
-Next per plan: Milestone 2 (static layer: OSV deps, secrets, Dockerfile rules; more playbooks; Django/Compose/live Express+FastAPI), then Milestone 3.
-
-## 0.2 plan, Milestone 2 progress (2026-12-21)
-Done: static layer (`secagent/static/`: secrets with masked output, Dockerfile rules, OSV dependency advisories grouped per package; no sandbox or model;
-works on non-web repos; `secagent probe --static-only`), two more playbooks (`pathtrav`, `redirect`; proven and fixed on the fixture).
-Verified on real data: OSV against we45's requirements gave 15 grouped findings (was 163 before grouping). Privacy guard (Milestone 3 #10) done early: private GitHub repos -> Anthropic only unless `allow_providers`; verified against real GitHub. Live attack on Express and FastAPI fixtures done (`tests/test_live_frameworks.py`); benchmark now 20/21, 0 FP (a shell-error-as-SQL-error false positive was found and fixed). Not done yet: SSRF, JWT bypass, stored XSS,
-Django extractor, Docker Compose, live Express/FastAPI attack, dependency-bump fix PRs.
-
-## Open
-- `we45/Vulnerable-Flask-App` model run (2026-12-20, Gemini chain, third-party code, scan finished 39/39): SQLi on `/search` **fixed and gate-verified** (local report + fix branch only, nothing pushed upstream). The 404-handler XSS stayed `unfixed` with no gate reason recorded (likely the loop ended before a verified patch); next step is to read that run's transcript. Slow: the Python 2.7 image rebuilds on every verify.
-- Blind SQLi on SQLite and boolean-based blind SQLi are not detected (no sleep function; `/login` of the test app is such a case).
-- 404-handler XSS in `we45/Vulnerable-Flask-App` still unfixed. Transcripts of failed items are saved to `reports/<repo>/failed-*.txt`. Last run: the Gemini flash daily quota was gone, so weak `gemini-lite` used all 8 steps reading code. Retry with a stronger model (Anthropic key or quota reset).
-- Anthropic and OpenCode backends not tested live (no Anthropic key yet; OpenCode free API returns 429).
-- The model once answered `no_vuln` on a flagged path-param SQLi (`/product/<name>`) when providers were failing; it was fixed on retry.
-
-## Still unverified
-- Express/FastAPI apps actually booting in the sandbox and being attacked (extraction only so far)
-- The GitHub Action template (`examples/github-action.yml`)
-- The launchd daemon doing real work (no repo linked in the real `~/.secagent`)
+## Environment (this Mac, 8GB Apple Silicon)
+- Docker via Colima (`colima start --cpu 2 --memory 3`; does not auto-start after reboot). Python venv `~/secagent/.venv` (3.15). `docker pull` is broken (credential helper), `docker build` works.
+- Keys in `~/.secagent/keys.env` (chmod 600): OpenRouter, OpenCode, Gemini. Never print them. User said they may add an Anthropic key.
+- `gh` is logged in as `siddharthhq` (user confirmed). Repo commits are authored with the GitHub noreply address (set in this repo's local git config). The private testbed repo still has commits under the user's Gmail: rewrite before ever making it public.
+- Throwaway scan homes (`SECAGENT_HOME=...`) lived in the Claude scratchpad and may be gone; recreate rather than rely on them.
+- Not done and needs the owner: PyPI upload (their account), closing/cleaning the 8 open PRs on the testbed.
 
 ## Decisions already made (do not re-litigate)
-- Zero hosting cost: runs on the user's machine with the user's keys; sandbox only, never live URLs.
-- Provider order Anthropic (optional) -> OpenRouter -> OpenCode Zen.
-- Fixes land on branches or draft PRs, never merged automatically.
-- Skipped Ruflo / agent swarms (fixed pipeline, unaudited dependency). Colima instead of Docker Desktop.
-- Detection is deterministic; the model only confirms and patches.
-- PR findings are report-only (no pushes, no comments) because fork PRs are untrusted.
+Zero hosting cost, local-only, bring-your-own keys; sandbox only, never live URLs; fixes on branches/draft PRs, never merged; deterministic detection, model only for confirm+patch; no Ruflo/agent swarms; Colima over Docker Desktop; open-source CLI under MIT; no hosted service, accounts, or dashboard server (breaks zero-cost rule).
 
 ## Do not
-- Do not paste or request keys. Do not run live model calls without asking. Do not push, open PRs or link real repos
-  without explicit approval. Do not re-do things listed under "Done". Do not claim the Express/FastAPI readers,
-  GitHub PR path or Action template are proven.
+Paste or request keys. Run live model calls without asking (free quotas are tiny; tests use scripted models). Push, open PRs, or link real repos without approval. Claim anything in "Not verified" is proven. Make the testbed public.

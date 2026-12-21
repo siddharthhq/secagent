@@ -10,8 +10,8 @@ def finding(rule, label, file, line, proof) -> dict:
             "payload": "", "proof": proof, "kind": "static"}
 
 
-from . import deps, iac, secrets  # noqa: E402  (they import `finding` from this module)
+from . import code, deps, iac, secrets  # noqa: E402  (they import `finding` from this module)
 
 
 def scan(path, osv_fetch=None) -> list[dict]:
-    return secrets.scan(path) + iac.scan(path) + deps.scan(path, osv_fetch)
+    return secrets.scan(path) + iac.scan(path) + deps.scan(path, osv_fetch) + code.scan(path)

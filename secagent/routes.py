@@ -3,13 +3,17 @@
 Each route: {"route", "methods", "params": [names], "locations": {name: query|form|json|path}, "file",
 "lines": (first, last) of the handler, "deps": [(file, first, last)] helper functions the handler calls}.
 
-Frameworks: Flask and FastAPI (Python, via ast), Express (JS/TS, via regex).
+Frameworks: Flask and FastAPI (Python, via ast), Express (JS/TS, via regex), plus OpenAPI 3.x / Swagger 2.0
+spec files already checked into the repo (any language; no running app needed). Django is not read yet.
 shortcut: Express is read with regexes, not a parser, so unusual styles (routes built in loops, router
-objects mounted under a prefix) are missed or reported without the prefix. Django is not read yet.
+objects mounted under a prefix) are missed or reported without the prefix.
 """
 import ast
+import json
 import re
 from pathlib import Path
+
+import yaml
 
 VERBS = {"get", "post", "put", "delete", "patch"}
 SKIP = {".git", ".venv", "venv", "node_modules", "tests", "test", "__pycache__", "dist", "build"}
@@ -209,6 +213,132 @@ def _express_routes(rel: str, text: str) -> list[dict]:
     return out
 
 
+# ---------- OpenAPI 3.x / Swagger 2.0 ----------
+SPEC_NAME = re.compile(r"openapi|swagger", re.I)
+
+
+def _spec_line(text: str, path: str) -> int:
+    """Line number of a path's key in the raw spec text (quoted or not); 1 if not found.
+    shortcut: a plain text match, not YAML/JSON source positions, so a path string that recurs
+    elsewhere (e.g. in a description) could match the wrong line. (1, 1) would also be acceptable."""
+    pat = re.compile(r"""^\s*(['"]?)""" + re.escape(path) + r"""\1\s*:""")
+    for i, line in enumerate(text.splitlines(), 1):
+        if pat.match(line):
+            return i
+    return 1
+
+
+def _resolve_ref(ref, doc: dict):
+    """$ref within the SAME document only: '#/components/schemas/X' or '#/definitions/X' etc.
+    shortcut: one level; a $ref found inside the resolved node is returned as-is, not followed again."""
+    if not isinstance(ref, str) or not ref.startswith("#/"):
+        return None
+    node = doc
+    for part in ref[2:].split("/"):
+        if not isinstance(node, dict) or part not in node:
+            return None
+        node = node[part]
+    return node
+
+
+def _resolve_param(p, doc: dict) -> dict:
+    if isinstance(p, dict) and "$ref" in p:
+        return _resolve_ref(p["$ref"], doc) or {}
+    return p if isinstance(p, dict) else {}
+
+
+def _schema_fields(schema, doc: dict) -> list[str]:
+    if not isinstance(schema, dict):
+        return []
+    if "$ref" in schema:
+        schema = _resolve_ref(schema["$ref"], doc) or {}
+    return list(schema.get("properties", {})) if isinstance(schema, dict) else []
+
+
+def _op_params(item: dict, op: dict, doc: dict) -> list[dict]:
+    shared = item.get("parameters") if isinstance(item.get("parameters"), list) else []
+    own = op.get("parameters") if isinstance(op.get("parameters"), list) else []
+    return [_resolve_param(p, doc) for p in shared + own]
+
+
+def _openapi3_routes(doc: dict, rel: str, text: str) -> list[dict]:
+    out = []
+    for path, item in (doc.get("paths") or {}).items():
+        if not isinstance(item, dict):
+            continue
+        line = _spec_line(text, path)
+        for method in VERBS:
+            op = item.get(method)
+            if not isinstance(op, dict):
+                continue
+            locs = {p: "path" for p in path_names(path)}
+            for p in _op_params(item, op, doc):
+                name, where = p.get("name"), p.get("in")
+                if name and where in ("query", "path"):
+                    locs.setdefault(name, where)
+            content = ((op.get("requestBody") or {}).get("content") or {})
+            for f in _schema_fields((content.get("application/json") or {}).get("schema"), doc):
+                locs.setdefault(f, "json")
+            for f in _schema_fields((content.get("application/x-www-form-urlencoded") or {}).get("schema"), doc):
+                locs.setdefault(f, "form")
+            out.append({"route": path, "methods": [method.upper()], "params": sorted(locs), "locations": locs,
+                        "file": rel, "lines": (line, line), "deps": []})
+    return out
+
+
+def _swagger2_routes(doc: dict, rel: str, text: str) -> list[dict]:
+    out = []
+    for path, item in (doc.get("paths") or {}).items():
+        if not isinstance(item, dict):
+            continue
+        line = _spec_line(text, path)
+        for method in VERBS:
+            op = item.get(method)
+            if not isinstance(op, dict):
+                continue
+            locs = {p: "path" for p in path_names(path)}
+            for p in _op_params(item, op, doc):
+                name, where = p.get("name"), p.get("in")
+                if name and where in ("query", "path"):
+                    locs.setdefault(name, where)
+                elif name and where == "formData":
+                    locs.setdefault(name, "form")
+                elif where == "body":
+                    for f in _schema_fields(p.get("schema"), doc):
+                        locs.setdefault(f, "json")
+            out.append({"route": path, "methods": [method.upper()], "params": sorted(locs), "locations": locs,
+                        "file": rel, "lines": (line, line), "deps": []})
+    return out
+
+
+def _parse_spec(f: Path):
+    try:
+        text = f.read_text()
+        doc = json.loads(text) if f.suffix == ".json" else yaml.safe_load(text)
+    except (json.JSONDecodeError, yaml.YAMLError, UnicodeDecodeError, ValueError):
+        return None, None
+    return (doc, text) if isinstance(doc, dict) and isinstance(doc.get("paths"), dict) else (None, None)
+
+
+def _openapi_routes(repo: Path) -> list[dict]:
+    out = []
+    for f in sorted(repo.rglob("*")):
+        rel_parts = f.relative_to(repo).parts
+        if not f.is_file() or SKIP & set(rel_parts) or f.suffix not in (".yaml", ".yml", ".json") \
+                or not SPEC_NAME.search(f.name):
+            continue
+        doc, text = _parse_spec(f)
+        if doc is None:
+            continue
+        rel = str(f.relative_to(repo))
+        version = doc.get("openapi")
+        if isinstance(version, str) and version.startswith("3"):
+            out += _openapi3_routes(doc, rel, text)
+        elif str(doc.get("swagger")) == "2.0":
+            out += _swagger2_routes(doc, rel, text)
+    return out
+
+
 def enumerate_routes(repo: Path) -> list[dict]:
     repo, py, out = Path(repo), [], []
     for f in sorted(repo.rglob("*")):
@@ -224,5 +354,9 @@ def enumerate_routes(repo: Path) -> list[dict]:
                 out += _express_routes(rel, f.read_text())
         except (SyntaxError, UnicodeDecodeError, ValueError):
             continue
+    source = _python_routes(py) + out
+    # a spec file can describe routes already found in source; source wins there (it is more precise)
+    claimed = {(r["route"], m) for r in source for m in r["methods"]}
+    spec = [r for r in _openapi_routes(repo) if not any((r["route"], m) in claimed for m in r["methods"])]
     # a route not starting with "/" could turn base+route into a request to another host ("@evil.com/x")
-    return [r for r in _python_routes(py) + out if r["route"].startswith("/") and not r["route"].startswith("//")]
+    return [r for r in source + spec if r["route"].startswith("/") and not r["route"].startswith("//")]

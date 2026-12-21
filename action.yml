@@ -1,0 +1,45 @@
+name: secagent
+description: Prove web vulnerabilities in a sandbox on every pull request. Needs no API key.
+branding: {icon: shield, color: red}
+inputs:
+  path: {description: Folder to scan, default: "."}
+  fail-on-findings: {description: Fail the job when something is confirmed, default: "false"}
+  comment: {description: Comment a summary on the pull request, default: "true"}
+runs:
+  using: composite
+  steps:
+    - uses: actions/setup-python@v5
+      with: {python-version: "3.12"}
+    - name: Install secagent
+      shell: bash
+      run: pip install "${{ github.action_path }}"
+    - name: Scan
+      id: scan
+      shell: bash
+      working-directory: ${{ inputs.path }}
+      run: |
+        set +e
+        secagent probe . --fail-on-findings --sarif "$RUNNER_TEMP/secagent.sarif" --html "$RUNNER_TEMP/secagent.html" --json "$RUNNER_TEMP/secagent.json" | tee "$RUNNER_TEMP/secagent.txt"
+        code=${PIPESTATUS[0]}
+        echo "exit=$code" >> "$GITHUB_OUTPUT"
+        [ -f "$RUNNER_TEMP/secagent.sarif" ] || echo '{"version":"2.1.0","runs":[{"tool":{"driver":{"name":"secagent"}},"results":[]}]}' > "$RUNNER_TEMP/secagent.sarif"
+        exit 0
+    - uses: actions/upload-artifact@v4
+      with:
+        name: secagent-report
+        path: ${{ runner.temp }}/secagent.html
+        if-no-files-found: ignore
+    - uses: github/codeql-action/upload-sarif@v3
+      continue-on-error: true  # needs code scanning enabled on the repo (free for public repos)
+      with: {sarif_file: "${{ runner.temp }}/secagent.sarif", category: secagent}
+    - name: Comment on the pull request
+      if: ${{ inputs.comment == 'true' && github.event_name == 'pull_request' }}
+      shell: bash
+      env: {GH_TOKEN: "${{ github.token }}"}
+      run: |
+        { echo "### secagent"; echo; echo '```'; cat "$RUNNER_TEMP/secagent.txt"; echo '```'; echo; echo "Each finding was reproduced against the app in an isolated sandbox. Full report: the \`secagent-report\` artifact of this run."; } > "$RUNNER_TEMP/comment.md"
+        gh pr comment "${{ github.event.pull_request.number }}" --body-file "$RUNNER_TEMP/comment.md" || true
+    - name: Fail on findings
+      if: ${{ inputs.fail-on-findings == 'true' && steps.scan.outputs.exit != '0' }}
+      shell: bash
+      run: echo "secagent confirmed vulnerabilities (or could not run); see the report artifact" && exit 1

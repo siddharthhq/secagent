@@ -4,7 +4,7 @@ A background agent that attacks your app in a sandbox, proves a vulnerability, w
 same attack to confirm the fix, and hands you a report plus a fix branch. It runs on your machine, so
 there is no server to pay for. You bring your own model keys.
 
-Status: alpha (0.1). It works end to end on the apps it has been tested on, but read **Limits** and review every patch.
+Status: alpha (0.2.0). It works end to end on the apps it has been tested on, but read **Limits** and review every patch.
 Project notes: `STATE.md` (current status), `TODO.md` (backlog), `AGENTS.md` (rules for contributors and coding agents), `SECURITY.md`.
 
 ## How it works
@@ -19,7 +19,7 @@ Project notes: `STATE.md` (current status), `TODO.md` (backlog), `AGENTS.md` (ru
 6. **Keeps watching** (daemon): new merges are scanned (only routes whose code changed), every past exploit
    is replayed with no model to catch regressions, and with `--watch-prs` open PRs are scanned too.
 
-Attacks: SQL injection, command injection, reflected XSS, path traversal, open redirect, IDOR (needs two test accounts, see below).
+Attacks: SQL injection, command injection, reflected XSS, stored XSS, SSRF, path traversal, open redirect, JWT auth bypass (`alg: none` forgery), IDOR (needs two test accounts, see below).
 Besides web attacks, a static layer (no sandbox, no model) flags committed secrets, risky Dockerfile lines and known-vulnerable dependencies (OSV). SQL and command injection are
 also found blind, by timing (`sleep 3`), when the app prints nothing back (SQLi timing needs MySQL or Postgres).
 
@@ -61,6 +61,7 @@ secagent status
 secagent doctor                # is this machine ready?
 secagent daemon run [--interval 300] [--once]
 secagent daemon install       # launchd service, starts at login and restarts on crash
+secagent usage [--days 30]    # requests per model provider per day, so free-tier limits are visible
 secagent unlink <name>
 ```
 `--open-prs` and `--watch-prs` use your `GITHUB_TOKEN`, or your logged-in `gh` account if there is none.
@@ -89,16 +90,17 @@ Code-scanning upload needs code scanning enabled on the repo (free for public re
 
 | app | found / known | missed | false positives |
 |---|---|---|---|
-| own Flask test app | 9 / 9 | - | - |
+| own Flask test app | 11 / 11 | - | - |
 | own Express test app | 3 / 3 | - | - |
 | own FastAPI test app | 4 / 4 | - | - |
-| AntonyNRM/vulnerable-flask-app | 2 / 3 | SQLi on `/login` (answers 401 either way) | - |
+| AntonyNRM/vulnerable-flask-app | 2 / 3 | SQLi on `/login` (answers 401 either way; a login-bypass heuristic exists, see Limits, but doesn't generalize to this app's exact shape) | - |
 | we45/Vulnerable-Flask-App | 2 / 2 | - | - |
 | clean app (safe code on purpose) | - | - | 0 |
 
-Total 20 of 21 known vulnerabilities, 0 false positives on the one clean app. Read it for what it is: small apps, mostly written by me alongside the tool, plus two
-third-party training apps. The we45 list holds only the two findings verified by hand, so it says nothing about that app's other bugs. One false positive was found
-and fixed while building this (a shell error read as a SQL error), which is the kind of thing a larger clean set would find more of.
+Total 22 of 23 known vulnerabilities, 0 false positives on the one clean app. Read it for what it is: small apps, mostly written by me alongside the tool, plus two
+third-party training apps. The we45 list holds only the two findings verified by hand, so it says nothing about that app's other bugs. Two false positives were
+found and fixed while building this (a shell error read as a SQL error; an SSRF probe flagging a route that merely echoes its input back) — the kind of thing a
+larger clean set would find more of.
 
 ## Telling it how to run your app (`.secagent.yml` in the repo root)
 ```
@@ -132,12 +134,18 @@ idor:                         # optional: two accounts enable the IDOR attack
 - Only attack code you own or are allowed to test.
 
 ## Limits
-- Routes are read for Flask, FastAPI and Express (Express and FastAPI are attacked live only on small test apps so far).
-  Not supported: Django, Docker Compose, apps needing a separate database container.
+- Routes are read for Flask, FastAPI, Express and Django (Express and FastAPI are attacked live only on small test apps so far; Django route
+  extraction is fixture-tested only, not yet attacked live on a real app). OpenAPI 3.x/Swagger 2.0 spec files already in the repo are also
+  imported, for any language, but only as a static spec file — not fetched from a running app. Not supported: Docker Compose, apps needing a
+  separate database container.
 - The repo needs a Dockerfile, except plain Flask apps (`requirements.txt` plus an `app.py`-style entry file), which get a generated one.
 - Apps that need a login need an `auth:` block (one test account); without it protected routes probe as clean.
-- Not detected: blind SQL injection on SQLite or by boolean differences, login-bypass where the app answers the same either way, stored XSS,
-  anything that needs a multi-step flow.
+- Stored XSS is found by pairing write routes with read routes and checking what actually comes back, a bounded heuristic search (no repo
+  declares which route reads back what another route wrote); SSRF is proven only against the sandbox's own health endpoint (no real egress to
+  callback against). Blind SQL injection is now also found on SQLite via a boolean-based (not just timing-based) check, and a login-bypass
+  heuristic tries injecting into every sibling field of a login form — but it doesn't catch every real-world shape (a known public training app's
+  `/login`, which answers 401 either way regardless of payload, is still missed; see the benchmark above).
+- Not detected: anything that needs a multi-step flow.
 - Patches are checked against the exploit, one normal request and your tests, not a full regression suite. A patch that deletes the
   dangerous call instead of fixing it is flagged low confidence, but a human must review every diff.
 - Helper-to-route mapping is by function name, not import-aware. State reset restarts only the app container.

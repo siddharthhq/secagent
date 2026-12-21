@@ -1,5 +1,21 @@
 # Changelog
 
+## Unreleased
+- New attacks: JWT auth bypass (`alg: none` forgery), stored XSS (write/read route pairing), SSRF (proof against the sandbox's own health
+  endpoint), boolean-based blind SQLi on SQLite, a login-bypass SQLi heuristic (still misses some real apps, see README Limits).
+- Django route extraction; OpenAPI 3.x/Swagger 2.0 spec-file import (any language, for routes already described in a spec file in the repo).
+- 4 new static rules: debug-mode-on, weak password hashing (md5/sha1), unsafe deserialization (pickle/`yaml.load`), CORS wildcard+credentials.
+- Secret redaction (`secagent/redact.py`): tool results are redacted before reaching a model prompt.
+- `secagent usage`: per-provider per-day request counts.
+- Security fixes: `ToolBox` no longer dereferences a symlink to a host file when copying a linked repo (could have leaked `~/.secagent/keys.env`
+  or similar to an LLM provider); case-insensitive `.git` path-exclusion bypass on macOS.
+- Patch gate: a patch that deletes a known dangerous sink (shell, SQL execute, `eval`/`exec`) with no recognized safe replacement is now
+  rejected, not just flagged low-confidence (`render_template_string` -> `render_template` and other recognized safe rewrites still pass).
+- `run_playbook` (the model's own tool) can now reach `jwt` directly; route-level context is seeded even for zero-param routes.
+- CI: ruff lint job, dependabot, coverage reporting (no mypy, no hard coverage gate — see TODO.md for why).
+- Fix: an SSRF probe reflecting its own input (e.g. an echo endpoint) was a false positive; a `legit` check using a real hostname could hang
+  past its timeout in the no-egress sandbox (DNS has no egress to resolve through either) instead of failing fast.
+
 ## 0.2.0
 - `secagent probe`: model-free scan of a folder or git URL; HTML/SARIF export; `secagent report`.
 - GitHub Action (`siddharthhq/secagent@master`): PR comment, code-scanning upload, report artifact, no key needed.

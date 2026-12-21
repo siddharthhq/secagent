@@ -106,7 +106,7 @@ def _targets(path, files=None) -> list[tuple]:
             loc = x["locations"].get(p, "query")
             others = json.dumps({q: "secagent" for q in x["params"] if q != p})
             ctx = (method, loc, others, x["file"], x["lines"][0])
-            items += [(x["route"], p, pb, *ctx) for pb in ("sqli", "cmdi", "xss")]
+            items += [(x["route"], p, pb, *ctx) for pb in ("sqli", "cmdi", "xss", "pathtrav", "redirect")]
             if idor_cfg and p == idor_cfg.get("param", "id") and \
                     sum(x["route"] in u.get("owns", {}) for u in idor_cfg["users"]) >= 2:
                 items.append((x["route"], p, "idor", *ctx))

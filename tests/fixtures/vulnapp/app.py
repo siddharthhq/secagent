@@ -2,7 +2,9 @@
 import sqlite3
 import subprocess
 
-from flask import Flask, Response, jsonify, request
+import os
+
+from flask import Flask, Response, jsonify, redirect, request
 
 app = Flask(__name__)
 DB = sqlite3.connect(":memory:", check_same_thread=False)
@@ -38,6 +40,25 @@ def orders():
 def add_user():
     DB.execute("INSERT INTO users (name) VALUES (?)", ((request.get_json(silent=True) or {}).get("name", "x"),))
     return jsonify(ok=True)
+
+
+@app.get("/file")
+def read_file():
+    name = request.args.get("name", "")
+    try:
+        return Response(open(os.path.join("/app/docs", name)).read(), mimetype="text/plain")  # path traversal
+    except OSError:
+        return Response("not found", status=404)
+
+
+@app.get("/go")
+def go():
+    return redirect(request.args.get("next", "/home"))  # open redirect
+
+
+@app.get("/home")
+def home():
+    return "home"
 
 
 @app.get("/health")

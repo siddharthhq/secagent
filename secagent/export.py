@@ -15,7 +15,8 @@ def sarif(findings: list[dict]) -> dict:
     results = [{
         "ruleId": f["playbook"],
         "level": "error",
-        "message": {"text": f"{f['label']} confirmed in a sandbox: {f['method']} {f['route']} parameter '{f['param']}'. "
+        "message": {"text": f"{f['label']}: {f['proof']}" if f.get("kind") == "static" else
+                            f"{f['label']} confirmed in a sandbox: {f['method']} {f['route']} parameter '{f['param']}'. "
                             f"Proof payload: {f['payload']!r} ({f['proof']})"},
         "locations": [{"physicalLocation": {"artifactLocation": {"uri": f["file"]},
                                             "region": {"startLine": max(int(f.get("line") or 1), 1)}}}],
@@ -29,9 +30,11 @@ def page(findings: list[dict], title: str = "secagent report") -> str:
     findings = [{**f, "payload": str(f.get("payload") or "")} for f in findings]
     e = html.escape
     rows = "".join(
-        f"<section><h2>{e(f['label'])} <small>{e(f['method'])} {e(f['route'])} &middot; {e(f['param'])}</small></h2>"
-        f"<p>{e(f['file'])}:{e(str(f.get('line', '')))} &middot; confidence: {e(str(f.get('confidence', 'not fixed')))}</p>"
-        f"<p>Proof payload: <code>{e(f['payload'])}</code><br>Result: {e(f['proof'])}</p>"
+        f"<section><h2>{e(f['label'])} <small>{e(f['method'])} {e(f['route'])} {e(f['param'])}</small></h2>"
+        f"<p>{e(f['file'])}:{e(str(f.get('line', '')))}"
+        + ("" if f.get("kind") == "static" else f" &middot; confidence: {e(str(f.get('confidence', 'not fixed')))}")
+        + "</p>" + (f"<p>{e(f['proof'])}</p>" if f.get("kind") == "static" else
+                    f"<p>Proof payload: <code>{e(f['payload'])}</code><br>Result: {e(f['proof'])}</p>")
         + "".join(f"<p class=warn>{e(w)}</p>" for w in f.get("warnings", []))
         + (f"<pre>{e(f['diff'])}</pre>" if f.get("diff") else "") + "</section>"
         for f in findings) or "<p>No confirmed vulnerabilities.</p>"

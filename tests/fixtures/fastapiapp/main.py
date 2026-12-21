@@ -1,5 +1,4 @@
 """Deliberately vulnerable. Test fixture for secagent only."""
-import os
 import sqlite3
 import subprocess
 

@@ -1,5 +1,4 @@
 """Bounded Observe -> Hypothesize -> Attack -> Patch -> Re-Verify loop."""
-import json
 import subprocess
 import uuid
 from dataclasses import dataclass, field

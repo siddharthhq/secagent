@@ -25,7 +25,7 @@ classifiers = [
 
 [project.optional-dependencies]
 anthropic = ["anthropic"]
-dev = ["pytest", "build", "flask"]
+dev = ["pytest", "pytest-cov", "build", "flask"]
 
 [project.urls]
 Homepage = "https://github.com/siddharthhq/secagent"
@@ -42,3 +42,14 @@ include = ["secagent*"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
+
+[tool.ruff]
+line-length = 200
+target-version = "py310"
+
+[tool.ruff.lint]
+# Narrow on purpose: pyflakes (unused imports/vars, undefined names, bad f-strings)
+# plus syntax-error detection. Not ruff's "ALL" preset or pycodestyle E/W, which would
+# flag hundreds of pre-existing stylistic choices (long lines, semicolons, lambdas)
+# this codebase already uses consistently. See STATE.md/this task's report for why.
+select = ["E9", "F"]

@@ -15,6 +15,7 @@ Plan context: portfolio/demo + real users, local zero-cost tool (see STATE.md "D
 - [ ] **Reject or re-ask on sink deletion** when no safe replacement exists (careful: switching `render_template_string` to `render_template` is a legit fix; the current gate only warns).
 - [ ] Import-aware call graph; Express handler call graph.
 - [ ] Token refresh and multi-step logins (CSRF, OAuth) in `auth.py`; discover login routes without config.
+- [ ] **Resource-limit the `docker build` step** (`runner/sandbox.build`): no `--memory`/`--cpus`, only the generic subprocess timeout, so a malicious Dockerfile's `RUN` step can consume host CPU/RAM/disk for up to 10 minutes (found by independent security review, 2026-12-21; not a confinement break, additive risk beyond the already-documented build-time network exposure in `SECURITY.md`). Check whether BuildKit ignores these flags before relying on them.
 
 ## 2. Needs model quota or a key
 - [ ] Retry the we45 404-handler XSS with a strong model (read `reports/<repo>/failed-*.txt` first). Recreate config: `port: 5050`, `auth:` login admin/admin123, token header `Authorization`.
@@ -27,7 +28,6 @@ Plan context: portfolio/demo + real users, local zero-cost tool (see STATE.md "D
 - [ ] `secagent usage`: requests per provider per day (new table in `store.py`) so free-tier limits are visible; daily cost/request cap.
 - [ ] Notification hook (Slack/webhook) on a new finding; `secagent daemon status`; log rotation for `daemon.log`.
 - [ ] Auto-start Colima or a clear error + doctor hint when Docker is down; per-repo scan timeout.
-- [ ] Redact detected secrets before any prompt leaves the machine (the privacy guard restricts providers but does not redact).
 - [ ] Config file `~/.secagent/config.yml` for defaults (poll interval, max fixes, providers).
 
 ## 4. Distribution and polish

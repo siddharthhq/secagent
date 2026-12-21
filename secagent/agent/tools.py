@@ -8,7 +8,7 @@ from pathlib import Path
 
 import httpx
 
-from .. import routes
+from .. import redact, routes
 from ..playbooks import REGISTRY
 from ..playbooks.base import SEND_METHODS
 from ..runner import sandbox
@@ -29,11 +29,12 @@ SPECS = [
      "parameters": {"type": "object", "properties": {"path": {"type": "string"},
                                                      "params": {"type": "object"}}, "required": ["path"]}},
     {"name": "run_playbook",
-     "description": "Run an attack playbook (sqli, cmdi, xss, idor, pathtrav or redirect) against one route/param to prove the "
-                    "vulnerability. legit_value must be a normal value the route accepts. Omit payload to try "
-                    "the built-in payloads.",
+     "description": "Run an attack playbook (sqli, cmdi, xss, idor, pathtrav, redirect or jwt) against one route/param to prove "
+                    "the vulnerability. legit_value must be a normal value the route accepts. Omit payload to try "
+                    "the built-in payloads. jwt is route-level, not per-param: it forges an alg:none version of the "
+                    "real bearer token from the configured auth: block and tries it on the route; pass param=\"_jwt\".",
      "parameters": {"type": "object", "properties": {
-         "playbook": {"type": "string", "enum": ["sqli", "cmdi", "xss", "idor", "pathtrav", "redirect"]},
+         "playbook": {"type": "string", "enum": ["sqli", "cmdi", "xss", "idor", "pathtrav", "redirect", "jwt"]},
          "route": {"type": "string"}, "param": {"type": "string"},
          "payload": {"type": "string"}, "legit_value": {"type": "string"}},
          "required": ["route", "param"]}},
@@ -65,7 +66,11 @@ class ToolBox:
     def __init__(self, repo: Path, spec, base_url: str):
         self.spec, self.base = spec, base_url
         self.work = Path(tempfile.mkdtemp(prefix="secagent-work-"))
-        shutil.copytree(repo, self.work, dirs_exist_ok=True, ignore=shutil.ignore_patterns("__pycache__"))
+        # symlinks=True: a malicious repo can ship a symlink to a host file (e.g. ~/.secagent/keys.env);
+        # with the default (dereference) that file's real content gets copied in as a plain file and
+        # _safe()'s containment check never sees it. Preserved as a symlink, _safe()'s resolve() follows
+        # it to the real target path, which is outside self.work, so it is correctly rejected.
+        shutil.copytree(repo, self.work, dirs_exist_ok=True, symlinks=True, ignore=shutil.ignore_patterns("__pycache__"))
         if not (self.work / ".git").exists():
             _sh("git", "init", "-q", cwd=self.work)
             _sh("git", "add", "-A", cwd=self.work)
@@ -73,6 +78,9 @@ class ToolBox:
         self.ctx = {}  # (route, param) -> how to deliver the payload (method, location, other fields)
         for x in routes.enumerate_routes(self.work):
             method = next((m for m in SEND_METHODS if m in x["methods"]), "GET")
+            # jwt is route-level (no param of its own), so it needs an entry even on zero-param routes
+            # (an admin-style route protected only by auth is exactly the case this attack targets).
+            self.ctx.setdefault((x["route"], "_jwt"), {"method": method, "loc": "query", "others": {}})
             for p in x["params"]:
                 self.ctx.setdefault((x["route"], p), {
                     "method": method, "loc": x["locations"].get(p, "query"),
@@ -85,7 +93,9 @@ class ToolBox:
 
     def _safe(self, rel: str) -> Path:
         p = (self.work / rel).resolve()
-        if not p.is_relative_to(self.work.resolve()) or ".git" in p.parts:
+        # case-insensitive .git check: macOS's default filesystem (APFS) is case-insensitive, so
+        # ".GIT/config" resolves to the real .git directory while a case-sensitive "in" check misses it.
+        if not p.is_relative_to(self.work.resolve()) or any(part.lower() == ".git" for part in p.parts):
             raise ValueError("path outside repository")
         return p
 
@@ -102,19 +112,21 @@ class ToolBox:
     def t_read_file(self, path, offset=1, limit=200):
         lines = self._safe(path).read_text(errors="replace").splitlines()
         start, n = max(int(offset), 1), min(int(limit), 400)
-        chunk = [f"{i}: {l}" for i, l in enumerate(lines[start - 1:start - 1 + n], start)]
+        chunk = [f"{i}: {redact.redact(l)}" for i, l in enumerate(lines[start - 1:start - 1 + n], start)]
         end = start + len(chunk) - 1
         return ("\n".join(chunk))[:9000] + f"\n[lines {start}-{end} of {len(lines)}]"
 
     def t_search_code(self, pattern):
         rx, hits = re.compile(pattern), []
         for f in sorted(self.work.rglob("*")):
-            if not f.is_file() or ".git" in f.parts or f.stat().st_size > 500_000:
+            # is_symlink(): a preserved symlink (see __init__) could still point outside self.work;
+            # is_file() alone follows it and would read the real target's content.
+            if not f.is_file() or f.is_symlink() or any(p.lower() == ".git" for p in f.parts) or f.stat().st_size > 500_000:
                 continue
             try:
                 for i, line in enumerate(f.read_text().splitlines(), 1):
                     if rx.search(line):
-                        hits.append(f"{f.relative_to(self.work)}:{i}: {line.strip()[:160]}")
+                        hits.append(f"{f.relative_to(self.work)}:{i}: {redact.redact(line.strip()[:160])}")
             except (UnicodeDecodeError, OSError):
                 continue
         return "\n".join(hits[:30]) or "no matches"

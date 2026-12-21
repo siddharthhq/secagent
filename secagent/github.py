@@ -83,6 +83,16 @@ def open_pr(path: Path, branch: str, base: str, title: str, body: str, repo_slug
     return r.stdout.strip() or None
 
 
+def is_private(slug: str) -> bool | None:
+    """True/False from the GitHub API, None if it cannot be told (offline, no gh, no access)."""
+    try:
+        out = subprocess.run(["gh", "api", f"repos/{slug}", "-q", ".private"], capture_output=True, text=True,
+                             timeout=20, env={**os.environ, "GH_TOKEN": token() or ""})
+    except (OSError, subprocess.TimeoutExpired):
+        return None
+    return {"true": True, "false": False}.get(out.stdout.strip())
+
+
 def list_open_prs(repo_slug: str) -> list[dict]:
     """Read-only. [{number, head_sha, base_ref}] for open PRs. Needs `gh` or GITHUB_TOKEN."""
     import json

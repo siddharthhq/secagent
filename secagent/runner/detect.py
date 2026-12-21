@@ -16,6 +16,7 @@ class RunSpec:
     env: dict = field(default_factory=dict)
     reset: bool = True  # restart the app before each probe that may write data (POST/PUT/PATCH)
     auth: dict | None = None  # login flow so protected routes can be tested, see secagent/auth.py
+    allow_providers: list | None = None  # model providers that may see this repo's code; default depends on privacy
     idor: dict | None = None  # accounts for the IDOR playbook, see playbooks/idor.py
 
 

@@ -68,7 +68,7 @@ Next per plan: Milestone 2 (static layer: OSV deps, secrets, Dockerfile rules; m
 ## 0.2 plan, Milestone 2 progress (2026-12-21)
 Done: static layer (`secagent/static/`: secrets with masked output, Dockerfile rules, OSV dependency advisories grouped per package; no sandbox or model;
 works on non-web repos; `secagent probe --static-only`), two more playbooks (`pathtrav`, `redirect`; proven and fixed on the fixture).
-Verified on real data: OSV against we45's requirements gave 15 grouped findings (was 163 before grouping). Not done yet: SSRF, JWT bypass, stored XSS,
+Verified on real data: OSV against we45's requirements gave 15 grouped findings (was 163 before grouping). Privacy guard (Milestone 3 #10) done early: private GitHub repos -> Anthropic only unless `allow_providers`; verified against real GitHub. Not done yet: SSRF, JWT bypass, stored XSS,
 Django extractor, Docker Compose, live Express/FastAPI attack, dependency-bump fix PRs.
 
 ## Open

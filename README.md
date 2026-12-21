@@ -109,6 +109,7 @@ auth:                         # optional: log in so protected routes are tested 
   login:    {route: /login,    body: json, fields: {username: scanner, password: pw}}
   token: "header:Authorization"   # where the token comes back: header:NAME | cookie:NAME | json:a.b
   header: "Authorization: Bearer {token}"   # how to send it (default shown)
+allow_providers: [anthropic]    # optional: which model providers may see this repo's code (see Safety)
 idor:                         # optional: two accounts enable the IDOR attack
   login: {route: /login, user_field: username, pass_field: password}   # POST form -> {"token": ...}
   param: id
@@ -118,6 +119,9 @@ idor:                         # optional: two accounts enable the IDOR attack
 ```
 
 ## Safety
+- **Privacy:** a *private* GitHub repo is only sent to Anthropic by default (free tiers can log prompts). Override per repo with
+  `allow_providers: [gemini, openrouter]` in `.secagent.yml`. Public and local-folder repos may use any configured provider.
+  `secagent probe` and the static checks never send code anywhere.
 - The target runs on an internal Docker network with no route out; only a localhost proxy reaches it.
 - Memory, CPU and process limits, all capabilities dropped, no secrets mounted.
 - Code, comments and HTTP responses are treated as data; the model can only call the listed tools.

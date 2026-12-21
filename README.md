@@ -22,6 +22,17 @@ Project notes: `STATE.md` (current status), `TODO.md` (backlog), `AGENTS.md` (ru
 Attacks: SQL injection, command injection, reflected XSS, IDOR (needs two test accounts, see below). SQL and command injection are
 also found blind, by timing (`sleep 3`), when the app prints nothing back (SQLi timing needs MySQL or Postgres).
 
+## What it looks like
+On a pull request (real output from the Action, run on a deliberately vulnerable test app):
+```
+  FOUND SQL injection: POST /api/search (q) app.py:16
+  FOUND command injection: GET /ping (host) app.py:56
+  FOUND cross-site scripting (reflected): GET /greet (name) app.py:63
+  FOUND insecure direct object reference (IDOR): GET /note (id) app.py:76
+7 confirmed finding(s)
+```
+Each line was reproduced against the running app in a sandbox, not guessed from the code.
+
 ## Install
 Needs Python 3.10+, git, and Docker (on macOS use [Colima](https://github.com/abiosoft/colima): `brew install colima docker && colima start --cpu 2 --memory 3`).
 ```
@@ -53,6 +64,38 @@ secagent unlink <name>
 ```
 `--open-prs` and `--watch-prs` use your `GITHUB_TOKEN`, or your logged-in `gh` account if there is none.
 The token is never printed or stored. `--watch-prs` is read-only; PR findings are local reports only.
+
+## Try it without keys: `probe`, reports, and the GitHub Action
+`secagent probe <folder|git-url>` scans with no model and no linking, and prints only vulnerabilities it reproduced in the sandbox.
+```
+secagent probe ./my-app --html report.html --sarif results.sarif --fail-on-findings
+```
+Add it to a repo's CI (no API key needed; findings appear as a PR comment, a code-scanning alert, and a downloadable HTML report):
+```yaml
+on: [pull_request]
+permissions: {contents: read, pull-requests: write, security-events: write}
+jobs:
+  secagent:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: siddharthhq/secagent@master        # input fail-on-findings: "true" to fail the job
+```
+Code-scanning upload needs code scanning enabled on the repo (free for public repos). `secagent report <name> --html out.html` exports a linked repo's fixed findings.
+
+## Benchmark (detection, no model)
+`python benchmarks/run.py` (about 8 minutes, needs Docker). Apps are pinned to commits; ground truth is in `benchmarks/apps.yml`.
+
+| app | found / known | missed | false positives |
+|---|---|---|---|
+| own test app | 7 / 7 | - | - |
+| AntonyNRM/vulnerable-flask-app | 2 / 3 | SQLi on `/login` (answers 401 either way) | - |
+| we45/Vulnerable-Flask-App | 2 / 2 | - | - |
+| clean app (safe code on purpose) | - | - | 0 |
+
+Total 11 of 12 known vulnerabilities, 0 false positives on the one clean app. Read it for what it is: three apps and a lower bound. The we45 list holds only the
+two findings verified by hand, so it says nothing about that app's other bugs, and the fixture was built alongside the tool. Fixing needs a model and is not part of
+this benchmark; in observed runs (not reproducible, model-dependent) 10 of 11 findings got a verified fix, one of them flagged low confidence because it deleted the dangerous call.
 
 ## Telling it how to run your app (`.secagent.yml` in the repo root)
 ```

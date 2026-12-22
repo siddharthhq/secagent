@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.3.0
 - New attacks: JWT auth bypass (`alg: none` forgery), stored XSS (write/read route pairing), SSRF (proof against the sandbox's own health
   endpoint), boolean-based blind SQLi on SQLite, a login-bypass SQLi heuristic (still misses some real apps, see README Limits).
 - Django route extraction; OpenAPI 3.x/Swagger 2.0 spec-file import (any language, for routes already described in a spec file in the repo).

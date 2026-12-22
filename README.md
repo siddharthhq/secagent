@@ -4,7 +4,7 @@ A background agent that attacks your app in a sandbox, proves a vulnerability, w
 same attack to confirm the fix, and hands you a report plus a fix branch. It runs on your machine, so
 there is no server to pay for. You bring your own model keys.
 
-Status: alpha (0.2.0). It works end to end on the apps it has been tested on, but read **Limits** and review every patch.
+Status: alpha (0.3.0). It works end to end on the apps it has been tested on, but read **Limits** and review every patch.
 Project notes: `STATE.md` (current status), `TODO.md` (backlog), `AGENTS.md` (rules for contributors and coding agents), `SECURITY.md`.
 
 ## How it works

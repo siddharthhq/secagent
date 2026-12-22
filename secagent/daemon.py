@@ -15,20 +15,22 @@ log = logging.getLogger("secagent")
 
 
 def scan_prs(name: str, complete=llm.complete, say=log.info) -> int:
-    """Scan each open PR head once per SHA. Findings are local reports only; nothing is pushed or commented."""
+    """Scan each open PR head once per SHA. With --open-prs a fix is offered as a draft PR against the PR's own branch;
+    otherwise, and for forks, findings are local reports only."""
     r = store.get_repo(name)
     slug = github.slug(r["source"])
     scanned = 0
     for pr in github.list_open_prs(slug):
-        if store.pr_seen(name, pr["number"], pr["head_sha"]):
+        if (pr.get("head_ref") or "").startswith("secagent/") or store.pr_seen(name, pr["number"], pr["head_sha"]):
             continue
         head = github.fetch_pr(r["path"], pr["number"])
         changed = github.changed_lines(r["path"], github.merge_base(r["path"], f"origin/{r['branch']}", head), head)
         say(f"{name}: PR #{pr['number']} @ {head[:8]} ({len(changed)} files changed)")
         with github.worktree(r["path"], head) as wt:
-            scan.full_scan(name, complete=complete, log=say, files=changed, checkout=wt, sha=head,
-                           key=f"{name}#pr{pr['number']}")
-        store.mark_pr(name, pr["number"], pr["head_sha"])
+            out = scan.full_scan(name, complete=complete, log=say, files=changed, checkout=wt, sha=head,
+                                 key=f"{name}#pr{pr['number']}", pr=pr)
+        if not out["waiting"]:  # otherwise the model was unavailable or over budget: resume on the next tick
+            store.mark_pr(name, pr["number"], pr["head_sha"])
         scanned += 1
     return scanned
 
@@ -80,6 +82,7 @@ def tick(complete=llm.complete, say=log.info) -> dict:
 
 def run(interval: int = 300, once: bool = False):
     logging.basicConfig(stream=sys.stdout, level=logging.INFO, format="%(asctime)s %(message)s")
+    logging.getLogger("httpx").setLevel(logging.WARNING)  # else every probe request lands in daemon.log
     while True:
         tick()
         if once:

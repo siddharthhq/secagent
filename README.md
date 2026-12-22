@@ -11,8 +11,8 @@ Project notes: `STATE.md` (current status), `TODO.md` (backlog), `AGENTS.md` (ru
 1. **Link** a repo (a GitHub URL or a local path). It is cloned to `~/.secagent/repos/`.
 2. **Full scan on first attach.** Routes and their parameters are read from source (query, form, JSON body,
    URL path), then each is probed in a locked-down container. No model is used for probing.
-3. **A model is called only for confirmed candidates** to confirm the exploit and write a minimal patch.
-4. **The fix is accepted only if** the same exploit now fails, a normal request still works, the repo's own
+3. **A model is called only for confirmed candidates**, to write a minimal patch. secagent proves the exploit itself.
+4. **The fix is accepted only if** the exploit and its known variants now fail, a normal request still works, the repo's own
    tests (if configured) pass, and the patch is one small file change.
 5. **Output:** `~/.secagent/reports/<repo>/<id>.md` and `.patch`, plus a local branch `secagent/fix-<id>`.
    The default branch is never touched. With `--open-prs` it also opens a **draft** PR (never merges).
@@ -66,7 +66,8 @@ secagent usage [--days 30]    # requests per model provider per day, so free-tie
 secagent unlink <name>
 ```
 `--open-prs` and `--watch-prs` use your `GITHUB_TOKEN`, or your logged-in `gh` account if there is none.
-The token is never printed or stored. `--watch-prs` is read-only; PR findings are local reports only.
+The token is never printed or stored. `--watch-prs` alone is read-only: PR findings are local
+reports. With `--open-prs` too, each fix becomes a draft PR against the pull request's own branch (not for forks).
 
 ## Try it without keys: `probe`, reports, and the GitHub Action
 `secagent probe <folder|git-url>` scans with no model and no linking, and prints only vulnerabilities it reproduced in the sandbox.

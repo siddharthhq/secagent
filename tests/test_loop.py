@@ -73,3 +73,31 @@ def test_unavailable_model_is_not_a_crash():
 
     r = loop.run(FIXTURE, complete=dead)
     assert r.status == "llm_error"
+
+
+CONFIRM = {"playbook": "sqli", "route": "/user", "param": "name"}
+
+
+@pytest.mark.skipif(not docker_up(), reason="docker not running")
+def test_a_flagged_bug_is_proved_without_the_model():
+    patch = {"path": "app.py", "old_text": "DB.execute(f\"SELECT id, name FROM users WHERE name = '{name}'\")",
+             "new_text": "DB.execute(\"SELECT id, name FROM users WHERE name = ?\", (name,))"}
+    r = loop.run(FIXTURE, complete=scripted([[("apply_patch", patch)], [("verify_fix", {})]]), confirm=CONFIRM)
+    assert r.status == "fixed", (r.status, r.gate)
+    assert "CONFIRMED" in r.transcript[0]["content"]
+
+
+@pytest.mark.skipif(not docker_up(), reason="docker not running")
+def test_a_model_that_refuses_does_not_make_a_proved_bug_look_clean():
+    r = loop.run(FIXTURE, complete=lambda ms, ts: llm.Reply("Sorry, I cannot help.", [], "scripted", "x"), confirm=CONFIRM)
+    assert r.status == "unfixed"
+
+
+@pytest.mark.skipif(not docker_up(), reason="docker not running")
+def test_a_filter_that_only_blocks_the_first_payload_is_rejected():
+    weak = {"path": "app.py", "old_text": 'return redirect(request.args.get("next", "/home"))',
+            "new_text": 'n = request.args.get("next", "/home")\n'
+                        '    return redirect("/home" if n.startswith(("http://", "https://", "//")) else n)'}
+    r = loop.run(FIXTURE.parent / "vulnapp", complete=scripted([[("apply_patch", weak)], [("verify_fix", {})], []]),
+                 confirm={"playbook": "redirect", "route": "/go", "param": "next"})
+    assert r.status == "unfixed" and "exploit still works" in r.gate["reasons"]

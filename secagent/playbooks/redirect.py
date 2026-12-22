@@ -8,7 +8,7 @@ from .base import ctx_of, send, with_ctx
 
 NAME, LABEL = "redirect", "open redirect"
 EVIL = "evil.example"
-PAYLOADS = [f"https://{EVIL}/x", f"//{EVIL}/x", f"/\\{EVIL}/x"]
+PAYLOADS = [f"https://{EVIL}/x", f"//{EVIL}/x", f"/\\{EVIL}/x", f"HTTPS://{EVIL}/x"]
 BENIGN = "/home"
 
 

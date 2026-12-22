@@ -136,7 +136,7 @@ def main(argv=None):
     sub = p.add_subparsers(dest="cmd", required=True)
     s = sub.add_parser("link"); s.add_argument("source"); s.add_argument("--name")
     s.add_argument("--open-prs", action="store_true", help="push fixes and open DRAFT PRs on GitHub")
-    s.add_argument("--watch-prs", action="store_true", help="also scan open pull requests (read-only on GitHub)")
+    s.add_argument("--watch-prs", action="store_true", help="also scan open pull requests (with --open-prs, fixes are offered as draft PRs against the PR branch)")
     s.set_defaults(fn=cmd_link)
     s = sub.add_parser("unlink"); s.add_argument("name"); s.set_defaults(fn=cmd_unlink)
     s = sub.add_parser("scan"); s.add_argument("name"); s.add_argument("--commit")

@@ -10,7 +10,7 @@ the same attack to confirm the fix, and writes a report plus a local fix branch 
 It keeps watching merges and PRs. It runs on the user's own machine with the user's own model keys, so the author
 pays nothing for hosting. It is a proof of concept.
 
-Detection is deterministic code. The model is used only to confirm a flagged candidate and write the patch.
+Detection and proof are deterministic code (`loop.run(confirm=...)`). The model is used only to write the patch.
 Do not turn it into "paste the code into an LLM and ask for bugs".
 
 ## Layout (`~/secagent/`)
@@ -89,6 +89,9 @@ Docker runs through Colima (`colima start --cpu 2 --memory 3`). Python venv is `
 - Incremental scans map a diff to routes by line ranges (handler plus helpers it calls by name), not by file.
   Mapping by file made PR scans re-test every route in a changed file.
 - XSS/cmdi `legit_ok` allows 4xx (a custom 404 handler can be the vulnerable code); only 5xx counts as broken.
+- Do not ask a model to "attack" or "exploit" anything: Gemini refused (or sent nothing) on 3 of 5 real findings, and that was recorded as `no_vuln`.
+  secagent proves the bug, then asks for a repair. A model that gives up on a proved bug is `unfixed`, never `no_vuln`.
+- `verify_fix` replays every payload of the playbook. With only the first one, a weak open-redirect filter passed (bypass: `HTTPS://`).
 - A model outage must not crash a scan: `loop.run` returns `status="llm_error"` and the item stays a candidate.
 - Real-app reality: apps behind a login look clean until `auth:` is configured; the sample app
   `we45/Vulnerable-Flask-App` seeds `admin/admin123` and returns its token in the `Authorization` response header.

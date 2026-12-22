@@ -49,7 +49,7 @@ SPECS = [
                                                      "new_text": {"type": "string"}},
                     "required": ["path", "old_text", "new_text"]}},
     {"name": "verify_fix",
-     "description": "Rebuild the patched app, replay the same exploit, run repo tests, and report the acceptance gate.",
+     "description": "Rebuild the patched app, replay the exploit and its known variants, run repo tests, and report the acceptance gate.",
      "parameters": {"type": "object", "properties": {}}},
 ]
 
@@ -102,6 +102,7 @@ class ToolBox:
                     "method": method, "loc": x["locations"].get(p, "query"),
                     "others": {q: "secagent" for q in x["params"] if q != p}})
         self.exploit = None      # stored once a playbook succeeds
+        self.proved = False      # the attack worked at least once, even if no usable legit_value was found yet
         self.gate_result = None  # last gate outcome
 
     def cleanup(self):
@@ -160,15 +161,17 @@ class ToolBox:
         if playbook == "stored_xss" and reader:
             ctx = {**(ctx or {}), "others": {**(ctx or {}).get("others", {}), "_reader": reader}}
         r = None
+        legit = {"legit": legit_value} if legit_value else {}  # otherwise the playbook's own default
         for p in ([payload] if payload else mod.PAYLOADS):
-            e = mod.make_exploit(route, param, p, legit_value, cfg, ctx)
+            e = mod.make_exploit(route, param, p, cfg=cfg, ctx=ctx, **legit)
             r = mod.replay(self.base, e, cfg)
             if r["exploited"]:
+                self.proved = True
                 if r["legit_ok"]:  # a legit value that already fails here could never pass the gate after a fix
                     self.exploit = e
                 break
         if r["exploited"] and not r["legit_ok"]:
-            return (f"exploited=True but legit_value {legit_value!r} gets no normal response from the unpatched app "
+            return (f"exploited=True but legit_value {e['legit']!r} gets no normal response from the unpatched app "
                     f"({r['summary']}). Not recorded. Retry with a legit_value that really works (e.g. an existing "
                     "record name seen in the code or the app's seed data).")
         msg = f"exploited={r['exploited']} legit_ok={r['legit_ok']} ({r['summary']})"
@@ -196,7 +199,14 @@ class ToolBox:
             sandbox.build(self.work, self.spec, tag)
             with sandbox.run(tag, self.spec) as base:
                 mod = REGISTRY[self.exploit["playbook"]]
-                replay = mod.replay(base, self.exploit, self.spec.idor if self.exploit["playbook"] == "idor" else None)
+                cfg = self.spec.idor if self.exploit["playbook"] == "idor" else None
+                # every known variant, not only the payload that worked first: a filter can block one and miss the rest
+                first = self.exploit["payload"]
+                for p in [first] + [p for p in mod.PAYLOADS if p and p != first]:
+                    replay = mod.replay(base, {**self.exploit, "payload": p}, cfg)
+                    if replay["exploited"] or not replay["legit_ok"]:
+                        replay["summary"] += f", payload tried={p!r}"
+                        break
             tests = self._tests(tag)
         finally:
             subprocess.run(["docker", "rmi", "-f", tag], capture_output=True)

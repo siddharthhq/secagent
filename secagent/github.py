@@ -80,6 +80,8 @@ def open_pr(path: Path, branch: str, base: str, title: str, body: str, repo_slug
     env = {**os.environ, "GH_TOKEN": token() or ""}
     r = subprocess.run(["gh", "pr", "create", "--repo", repo_slug, "--head", branch, "--base", base,
                         "--title", title, "--body", body, "--draft"], capture_output=True, text=True, env=env)
+    if r.returncode != 0:
+        raise RuntimeError(f"gh pr create failed: {r.stderr.strip()[:200]}")
     return r.stdout.strip() or None
 
 
@@ -94,14 +96,16 @@ def is_private(slug: str) -> bool | None:
 
 
 def list_open_prs(repo_slug: str) -> list[dict]:
-    """Read-only. [{number, head_sha, base_ref}] for open PRs. Needs `gh` or GITHUB_TOKEN."""
+    """Read-only. [{number, head_sha, head_ref, base_ref}] for open PRs. head_ref is None when the branch lives in a fork
+    (secagent cannot target it). Needs `gh` or GITHUB_TOKEN."""
     import json
     env = {**os.environ, "GH_TOKEN": token() or ""}
     r = subprocess.run(["gh", "api", f"repos/{repo_slug}/pulls?state=open&per_page=30"],
                        capture_output=True, text=True, env=env)
     if r.returncode != 0:
         raise RuntimeError(f"gh api failed: {r.stderr.strip()[:200]}")
-    return [{"number": p["number"], "head_sha": p["head"]["sha"], "base_ref": p["base"]["ref"]}
+    return [{"number": p["number"], "head_sha": p["head"]["sha"], "base_ref": p["base"]["ref"],
+             "head_ref": p["head"]["ref"] if (p["head"]["repo"] or {}).get("id") == p["base"]["repo"]["id"] else None}
             for p in json.loads(r.stdout)]
 
 

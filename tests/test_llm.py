@@ -142,3 +142,20 @@ def test_a_cut_off_claude_reply_is_a_provider_failure_not_an_answer(home, monkey
     _fake_anthropic(monkeypatch, "max_tokens", {})
     with pytest.raises(RuntimeError, match="cut off"):
         llm.complete([{"role": "user", "content": "x"}])
+
+
+@pytest.mark.parametrize("choice,why", [
+    ({"finish_reason": "stop", "message": {"content": None}}, "empty reply"),
+    ({"finish_reason": "length", "message": {"content": "half an ans"}}, "cut off")])
+def test_an_empty_or_cut_off_reply_goes_to_the_next_provider(monkeypatch, choice, why):
+    sent = {}
+
+    def post(url, json, **kw):
+        sent.update(json)
+        return SimpleNamespace(status_code=200, raise_for_status=lambda: None, json=lambda: {"choices": [choice]})
+
+    monkeypatch.setattr(llm.httpx, "post", post)
+    call = dict(llm.providers({"GEMINI_API_KEY": "k"}))["gemini"]
+    with pytest.raises(llm.FallThrough, match=why):
+        call([{"role": "user", "content": "x"}], [], 2048)
+    assert sent["max_tokens"] == llm.THINKING_ROOM

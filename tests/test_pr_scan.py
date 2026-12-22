@@ -85,3 +85,49 @@ def test_touched_requires_overlap():
     assert scan._touched(r, None) and scan._touched(r, {"a.py"})
     assert scan._touched(r, {"a.py": [(18, 25)]}) and not scan._touched(r, {"a.py": [(1, 9)]})
     assert not scan._touched(r, {"b.py": [(10, 20)]})
+
+
+def test_with_open_prs_the_fix_targets_the_pull_request_branch(tmp_path, monkeypatch):
+    monkeypatch.setenv("SECAGENT_HOME", str(tmp_path / "home"))
+    src = tmp_path / "src"
+    shutil.copytree(FIXTURE, src, ignore=shutil.ignore_patterns("__pycache__"))
+    git(src, "init", "-q"); git(src, "add", "-A"); git(src, "commit", "-qm", "base")
+    cli.main(["link", str(src), "--name", "demo"])
+    with store.connect() as db:
+        db.execute("UPDATE repos SET open_prs=1")
+    clone = store.get_repo("demo")["path"]
+    main_sha = github.head_sha(clone)
+    git(src, "checkout", "-q", "-b", "feature")
+    app = src / "app.py"
+    app.write_text(app.read_text().replace('@app.get("/health")', NEW_ROUTE))
+    git(src, "commit", "-qam", "add lookup")
+    pr_sha = github.head_sha(src)
+    git(src, "update-ref", "refs/pull/1/head", pr_sha)
+    prs = [{"number": 1, "head_sha": pr_sha, "head_ref": "feature", "base_ref": "main"},
+           {"number": 2, "head_sha": "x", "head_ref": "secagent/fix-pr1-abc", "base_ref": "feature"}]  # our own: skipped
+    opened = []
+    monkeypatch.setattr(github, "slug", lambda s: "o/r")
+    monkeypatch.setattr(github, "list_open_prs", lambda slug: prs)
+    monkeypatch.setattr(github, "open_pr", lambda path, branch, base, *a: opened.append((branch, base)) or "url")
+
+    def down(ms, ts):
+        raise RuntimeError("no provider could answer")
+
+    from secagent.agent import llm
+    script = iter([("apply_patch", {"path": "app.py",
+                                    "old_text": "DB.execute(f\"SELECT id, name FROM users WHERE name = '{q}'\")",
+                                    "new_text": "DB.execute(\"SELECT id, name FROM users WHERE name = ?\", (q,))"}),
+                   ("verify_fix", {})])
+
+    def model(ms, ts):
+        n, a = next(script)
+        return llm.Reply("", [{"id": "c", "name": n, "args": a}], "scripted", "x")
+
+    daemon.scan_prs("demo", down, lambda *_: None)
+    assert not opened and not store.pr_seen("demo", 1, pr_sha)  # an outage does not lose the finding
+    daemon.scan_prs("demo", model, lambda *_: None)
+    (branch, base), = opened
+    assert branch.startswith("secagent/fix-pr1-") and base == "feature"
+    assert store.pr_seen("demo", 1, pr_sha) and github.head_sha(clone) == main_sha
+    parent = subprocess.run(["git", "rev-parse", f"{branch}^"], cwd=clone, capture_output=True, text=True).stdout.strip()
+    assert parent == pr_sha  # exactly one commit on top of the pull request

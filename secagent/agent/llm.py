@@ -15,6 +15,9 @@ import httpx
 from .. import store
 
 
+THINKING_ROOM = 16000  # Claude and Gemini think before answering, and that counts toward max_tokens
+
+
 class FallThrough(Exception):
     """This provider cannot serve the request; try the next one."""
 
@@ -73,7 +76,10 @@ def _openai_complete(name, base, key, model, messages, tools, max_tokens):
     if r.status_code in (401, 403):
         raise FallThrough(f"{name}: auth rejected (HTTP {r.status_code})")
     r.raise_for_status()
-    msg = r.json()["choices"][0]["message"]
+    choice = r.json()["choices"][0]
+    if choice.get("finish_reason") == "length":
+        raise FallThrough(f"{name}: reply cut off at max_tokens")
+    msg = choice["message"]
     calls = []
     for c in msg.get("tool_calls") or []:
         try:
@@ -82,6 +88,8 @@ def _openai_complete(name, base, key, model, messages, tools, max_tokens):
             raise FallThrough(f"{name}: model produced malformed tool arguments")
         calls.append({"id": c["id"], "name": c["function"]["name"], "args": args,
                       **({"extra": c["extra_content"]} if c.get("extra_content") else {})})
+    if not calls and not msg.get("content"):
+        raise FallThrough(f"{name}: empty reply")
     return Reply(msg.get("content") or "", calls, name, model)
 
 
@@ -153,15 +161,15 @@ def providers(keys):
     out = []
     if keys.get("ANTHROPIC_API_KEY"):
         m = keys.get("ANTHROPIC_MODEL", "claude-opus-5-6")
-        # thinking is always on and counts toward max_tokens, so the shared default is too small here
-        out.append(("anthropic", lambda ms, ts, mt: _anthropic_complete(keys["ANTHROPIC_API_KEY"], m, ms, ts, max(mt, 16000))))
+        out.append(("anthropic", lambda ms, ts, mt: _anthropic_complete(keys["ANTHROPIC_API_KEY"], m, ms, ts, max(mt, THINKING_ROOM))))
     # shortcut: default model names are from memory, not verified; override with GEMINI_MODEL / GROQ_MODEL in keys.env
     for name, env, base, default in (("gemini", "GEMINI_API_KEY", "https://generativelanguage.googleapis.com/v1beta/openai", "gemini-flash-latest"),
                                      ("gemini-lite", "GEMINI_API_KEY", "https://generativelanguage.googleapis.com/v1beta/openai", "gemini-flash-lite-latest"),
                                      ("groq", "GROQ_API_KEY", "https://api.groq.com/openai/v1", "llama-3.3-70b-versatile")):
         if keys.get(env):
             out.append((name, lambda ms, ts, mt, n=name, e=env, b=base, d=default: _openai_complete(
-                n, b, keys[e], keys.get(n.upper().replace("-", "_") + "_MODEL", d), ms, ts, mt)))
+                n, b, keys[e], keys.get(n.upper().replace("-", "_") + "_MODEL", d), ms, ts,
+                max(mt, THINKING_ROOM) if n.startswith("gemini") else mt)))
     if keys.get("OPENROUTER_API_KEY"):
         m = keys.get("OPENROUTER_MODEL", "openrouter/free")
         out.append(("openrouter", lambda ms, ts, mt: _openai_complete(

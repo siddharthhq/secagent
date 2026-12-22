@@ -22,7 +22,7 @@ STORED_XSS_MAX_PAIRS = 100  # shortcut: bounds write x read x param combinations
 
 def full_scan(name: str, complete=llm.complete, max_fixes: int = MAX_FIXES_PER_RUN, log=print,
               files: set | None = None, enumerate_routes: bool = True,
-              checkout=None, sha: str | None = None, key: str | None = None) -> dict:
+              checkout=None, sha: str | None = None, key: str | None = None, pr: dict | None = None) -> dict:
     """files=None scans every route (initial attach); a set limits it to routes in those files, and a
     {file: line ranges} dict (from github.changed_lines) to routes whose handler the diff actually touches.
     enumerate_routes=False only resumes leftover work for this commit.
@@ -31,7 +31,8 @@ def full_scan(name: str, complete=llm.complete, max_fixes: int = MAX_FIXES_PER_R
     (name-based call graph, see routes._deps).
     """
     r = store.get_repo(name)
-    is_pr = checkout is not None  # a PR checkout: report only, no branches, no pushes, no regression state
+    is_pr = checkout is not None  # a PR checkout: no regression state, and a fix may only target the PR's own branch
+    pr_ref = (pr or {}).get("head_ref") if r["open_prs"] else None  # None: report only (not opted in, or a fork)
     path = str(checkout) if is_pr else r["path"]
     sha = sha or github.head_sha(path)
     name_main, name = name, (key or name)
@@ -74,22 +75,23 @@ def full_scan(name: str, complete=llm.complete, max_fixes: int = MAX_FIXES_PER_R
     use = functools.partial(llm.complete, allowed=allowed) if allowed is not None else complete
     for it in todo[:max_fixes]:
         label = REGISTRY[it["playbook"]].LABEL
+        confirm = {"playbook": it["playbook"], "route": it["route"], "param": it["param"]}
         extra = ""
         if it["playbook"] == "stored_xss":
-            reader = json.loads(it["others"] or "{}").get("_reader")
-            extra = f" The payload written here is read back unescaped at `{reader}`; pass reader={reader} to run_playbook."
-        hint = (f"Deterministic probe flagged `{it['route']}` ({it['method']}, `{it['param']}` in the "
-                f"{it['loc']}) as likely vulnerable to "
-                f"{label}. Use run_playbook with playbook={it['playbook']} to confirm, then fix and verify.{extra}")
-        res = loop.run(path, complete=use, hint=hint)
+            confirm["reader"] = json.loads(it["others"] or "{}").get("_reader")
+            extra = f" The value written here is read back unescaped at `{confirm['reader']}`."
+        hint = (f"Please fix this bug: {label} in `{it['route']}` ({it['method']}, `{it['param']}` in the {it['loc']}).{extra}\n"
+                f"run_playbook arguments for it: {json.dumps(confirm)}")
+        res = loop.run(path, complete=use, hint=hint, confirm=confirm)
         why = "; ".join((res.gate or {}).get("reasons", []))[:300] if res.status != "fixed" else ""
         if res.status == "fixed":
-            out = report.publish(name, path, sha, res, make_branch=not is_pr)
             fp = report.fingerprint(res.exploit)
+            branch = f"secagent/fix-{fp}" if not is_pr else f"secagent/fix-pr{pr['number']}-{fp}" if pr_ref else None
+            out = report.publish(name, path, sha, res, branch)
             if not is_pr:
-                store.save_exploit(name, fp, res.exploit, f"secagent/fix-{fp}")
-            pr = None if is_pr else _maybe_open_pr(r, fp, res, out, log)
-            store.mark_item(name, sha, it["route"], it["param"], it["playbook"], "fixed", pr or str(out or "duplicate"))
+                store.save_exploit(name, fp, res.exploit, branch)
+            url = _maybe_open_pr(r, branch, pr_ref if is_pr else r["branch"], res, out, log) if branch else None
+            store.mark_item(name, sha, it["route"], it["param"], it["playbook"], "fixed", url or str(out or "duplicate"))
             fixed += 1
         elif res.status == "llm_error":
             log("  model unavailable; will retry on the next run")  # item stays a candidate
@@ -231,12 +233,12 @@ def _ctx(it) -> dict:
     return {"method": it["method"], "loc": it["loc"], "others": json.loads(it["others"] or "{}")}
 
 
-def _maybe_open_pr(r, fp, res, report_path, log):
+def _maybe_open_pr(r, branch, base, res, report_path, log):
     """Only for repos linked with --open-prs, and only the first time (a report path means it is new)."""
     if not (r["open_prs"] and report_path):
         return None
     try:
-        url = github.open_pr(Path(r["path"]), f"secagent/fix-{fp}", r["branch"],
+        url = github.open_pr(Path(r["path"]), branch, base,
                              f"secagent: fix {REGISTRY[res.exploit['playbook']].LABEL} in {res.exploit['route']}",
                              Path(report_path).read_text(), github.slug(r["source"]))
     except Exception as e:  # a failed push must not lose the local report or stop the scan

@@ -46,5 +46,5 @@ def test_refuses_foreign_branch_and_wrong_remote(fake):
 
 
 def test_not_opted_in_means_no_pr(fake):
-    assert scan._maybe_open_pr({"open_prs": 0}, "abc", None, Path("x"), print) is None
+    assert scan._maybe_open_pr({"open_prs": 0}, "secagent/fix-abc", "main", None, Path("x"), print) is None
     assert not fake

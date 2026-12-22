@@ -9,6 +9,12 @@
 - `secagent usage`: per-provider per-day request counts.
 - Default Claude model is now `claude-opus-5-6` (requires 30-day data retention), with more output room for its always-on thinking. A Claude reply
   cut off at the limit now counts as a provider failure, so the finding is retried instead of being recorded as `no_vuln`.
+- The model is no longer asked to run the attack: secagent proves the bug itself and asks only for a patch, so models that refuse to attack can
+  still fix it. A model that gives up on a proved bug is recorded as `unfixed`, not `no_vuln`. Gemini also gets more output room, and empty or
+  cut-off replies go to the next provider.
+- `--watch-prs` with `--open-prs`: a bug found in a pull request gets a draft fix PR against that PR's branch (forks: local report only). A PR scan
+  interrupted by a model outage is resumed instead of being marked done; a failed `gh pr create` is logged with its reason.
+- `verify_fix` replays every known variant of the attack, not only the one that worked first; a weak open-redirect filter had passed before.
 - Security fixes: `ToolBox` no longer dereferences a symlink to a host file when copying a linked repo (could have leaked `~/.secagent/keys.env`
   or similar to an LLM provider); case-insensitive `.git` path-exclusion bypass on macOS.
 - Patch gate: a patch that deletes a known dangerous sink (shell, SQL execute, `eval`/`exec`) with no recognized safe replacement is now

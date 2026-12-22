@@ -1,3 +1,6 @@
+import sys
+from types import SimpleNamespace
+
 import pytest
 
 from secagent import store
@@ -114,3 +117,28 @@ def test_exhausting_every_provider_is_recorded_as_a_failure(home, monkeypatch):
         llm.complete([{"role": "user", "content": "x"}])
     rows = store.usage_counts(days=30)
     assert [(r["provider"], r["ok_count"], r["fail_count"]) for r in rows] == [("openrouter", 0, 1)]
+
+
+def _fake_anthropic(monkeypatch, stop_reason, sent):
+    def create(**kw):
+        sent.update(kw)
+        return SimpleNamespace(stop_reason=stop_reason, content=[SimpleNamespace(type="text", text="hi")])
+
+    err = type("Err", (Exception,), {})
+    monkeypatch.setitem(sys.modules, "anthropic", SimpleNamespace(
+        Anthropic=lambda api_key: SimpleNamespace(messages=SimpleNamespace(create=create)),
+        RateLimitError=err, APIConnectionError=err, AuthenticationError=err, APIStatusError=err))
+    monkeypatch.setattr(llm, "load_keys", lambda: {"ANTHROPIC_API_KEY": "k"})
+
+
+def test_claude_call_uses_the_default_model_with_room_for_thinking(home, monkeypatch):
+    sent = {}
+    _fake_anthropic(monkeypatch, "end_turn", sent)
+    assert llm.complete([{"role": "user", "content": "x"}]).text == "hi"
+    assert sent["model"] == "claude-opus-5-6" and sent["max_tokens"] >= 16000
+
+
+def test_a_cut_off_claude_reply_is_a_provider_failure_not_an_answer(home, monkeypatch):
+    _fake_anthropic(monkeypatch, "max_tokens", {})
+    with pytest.raises(RuntimeError, match="cut off"):
+        llm.complete([{"role": "user", "content": "x"}])

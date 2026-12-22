@@ -139,6 +139,8 @@ def _anthropic_complete(key, model, messages, tools, max_tokens):
         raise
     if resp.stop_reason == "refusal":  # safety classifier declined; let another provider try
         raise FallThrough("anthropic: refusal")
+    if resp.stop_reason == "max_tokens":  # cut off, maybe mid tool call: must not read as "the model found nothing"
+        raise FallThrough("anthropic: reply cut off at max_tokens")
     text = "".join(b.text for b in resp.content if b.type == "text")
     calls = [{"id": b.id, "name": b.name, "args": b.input} for b in resp.content if b.type == "tool_use"]
     return Reply(text, calls, "anthropic", model)
@@ -150,8 +152,9 @@ def providers(keys):
     """Ordered (name, callable(messages, tools, max_tokens)) for providers that have keys."""
     out = []
     if keys.get("ANTHROPIC_API_KEY"):
-        m = keys.get("ANTHROPIC_MODEL", "claude-opus-5-5")
-        out.append(("anthropic", lambda ms, ts, mt: _anthropic_complete(keys["ANTHROPIC_API_KEY"], m, ms, ts, mt)))
+        m = keys.get("ANTHROPIC_MODEL", "claude-opus-5-6")
+        # thinking is always on and counts toward max_tokens, so the shared default is too small here
+        out.append(("anthropic", lambda ms, ts, mt: _anthropic_complete(keys["ANTHROPIC_API_KEY"], m, ms, ts, max(mt, 16000))))
     # shortcut: default model names are from memory, not verified; override with GEMINI_MODEL / GROQ_MODEL in keys.env
     for name, env, base, default in (("gemini", "GEMINI_API_KEY", "https://generativelanguage.googleapis.com/v1beta/openai", "gemini-flash-latest"),
                                      ("gemini-lite", "GEMINI_API_KEY", "https://generativelanguage.googleapis.com/v1beta/openai", "gemini-flash-lite-latest"),

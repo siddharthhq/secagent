@@ -2,7 +2,7 @@
 
 Last updated: 2026-12-22. Update this file whenever you finish or start something. Backlog is in `TODO.md`, rules in `AGENTS.md`.
 Release: **0.2.0** tagged, unreleased work since (see `CHANGELOG.md` "Unreleased"), public at github.com/siddharthhq/secagent (MIT), CI green (Ubuntu, Python 3.10 and 3.12, includes Docker tests).
-Tests: 167 (`.venv/bin/pytest -q`, about 10 min with Docker; non-Docker tests take seconds). Benchmark: 22/23 known vulns, 0 false positives (re-run this session, see below).
+Tests: 169 (`.venv/bin/pytest -q`, about 10 min with Docker; non-Docker tests take seconds). Benchmark: 22/23 known vulns, 0 false positives (re-run this session, see below).
 
 ## What it is
 Link a repo (or just `probe` a folder/URL) -> read routes -> attack the app in a no-egress Docker sandbox -> a model writes a minimal fix ->
@@ -37,10 +37,10 @@ sandbox or model. Local, bring-your-own-key, zero hosting cost. Detection is det
 ## Not verified / known weak spots
 - Django route extraction, OpenAPI/Swagger import, and the 4 new static rules are fixture-tested only; none of the real third-party benchmark apps happen to use Django, a committed OpenAPI spec, or trip the new static rules, so none of this has been exercised against a real-world repo. `yaml.load`'s safe-Loader check only looks at the call's own line, so a call wrapped across multiple lines would be a false positive (known gap, in TODO.md).
 - The gate's new sink-deletion rejection is unit-tested (`tests/test_gate_sinks.py`) but has not been exercised through a real end-to-end model fix on a real vulnerability yet.
-- `secagent usage`'s recording hook is unit-tested with a scripted provider and smoke-tested once manually; it has not recorded a real live-provider run yet.
+- `secagent usage`'s recording hook is unit-tested with a scripted provider and smoke-tested once manually; its counts up to 2026-12-22 in the real `~/.secagent` are inflated by tests that wrote there (fixed: `tests/conftest.py` now isolates every test), so ignore those days.
 - JWT playbook (`secagent/playbooks/jwt.py`) is verified only against its own fixture (`tests/fixtures/jwtapp`, Docker tests) and the agent fix loop (scripted model) — not a real app: alg=none forgery is the classic attack but no real vulnerable JWT app has been tried yet.
 - Secret redaction (`secagent/redact.py`) is unit-tested against the known secret shapes in `static/secrets.py`'s own rule set; it has not been tried against a real repo's worth of varied secret formats, and multi-line PEM key bodies are a known gap.
-- Anthropic and OpenCode backends never run live (no Anthropic key; OpenCode free API returns 429, its free allowance is tied to the app).
+- Anthropic (default `claude-opus-5-6`, 16k output floor, scripted tests only) and OpenCode backends never run live (no Anthropic key; OpenCode free API returns 429, its free allowance is tied to the app).
 - Gate cannot tell a safe fix from a disabled feature for sink families with no recognized safe-replacement pattern yet defined; humans must still review every PR.
 - Flask-only auto Dockerfile; no Docker Compose; Express/Django handlers have no call graph; free tiers are tiny (OpenRouter about 50/day, Gemini flash daily cap hit).
 - The launchd daemon has never done real work (nothing linked in the real `~/.secagent`).

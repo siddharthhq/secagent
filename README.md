@@ -52,6 +52,7 @@ OPENCODE_API_KEY=        # OpenCode Zen
 ```
 Override a default model with `GEMINI_MODEL=`, `GROQ_MODEL=`, `OPENROUTER_MODEL=`, `ANTHROPIC_MODEL=`. Free tiers are small, so a big scan
 may need several runs; it resumes where it stopped. A scan costs model requests only for findings the probes already flagged.
+The default Claude model, `claude-opus-5-6`, requires 30-day data retention; under zero data retention set `ANTHROPIC_MODEL=claude-opus-5-5`.
 
 ## Use
 ```

@@ -7,6 +7,8 @@
 - 4 new static rules: debug-mode-on, weak password hashing (md5/sha1), unsafe deserialization (pickle/`yaml.load`), CORS wildcard+credentials.
 - Secret redaction (`secagent/redact.py`): tool results are redacted before reaching a model prompt.
 - `secagent usage`: per-provider per-day request counts.
+- Default Claude model is now `claude-opus-5-6` (requires 30-day data retention), with more output room for its always-on thinking. A Claude reply
+  cut off at the limit now counts as a provider failure, so the finding is retried instead of being recorded as `no_vuln`.
 - Security fixes: `ToolBox` no longer dereferences a symlink to a host file when copying a linked repo (could have leaked `~/.secagent/keys.env`
   or similar to an LLM provider); case-insensitive `.git` path-exclusion bypass on macOS.
 - Patch gate: a patch that deletes a known dangerous sink (shell, SQL execute, `eval`/`exec`) with no recognized safe replacement is now

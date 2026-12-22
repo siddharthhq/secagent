@@ -16,7 +16,7 @@ Plan context: portfolio/demo + real users, local zero-cost tool (see STATE.md "D
 
 ## 2. Needs model quota or a key
 - [ ] Retry the we45 404-handler XSS with a strong model (read `reports/<repo>/failed-*.txt` first). Recreate config: `port: 5050`, `auth:` login admin/admin123, token header `Authorization`.
-- [ ] Test the Anthropic backend live (needs `ANTHROPIC_API_KEY`) and OpenCode tool calling; measure fix rate per provider with a fixed task set. Consider `claude-sonnet-5-5` as the default Anthropic model for cost (currently `claude-opus-5-5`).
+- [ ] Test the Anthropic backend live (needs `ANTHROPIC_API_KEY`) and OpenCode tool calling; measure fix rate per provider with a fixed task set. Consider `claude-sonnet-5-6` as the default Anthropic model for cost (currently `claude-opus-5-6`).
 - [ ] Second-model review of low-confidence patches; allow 2-file patches; add a regression test file to the fix branch.
 - [ ] Fix-rate benchmark (model-dependent, so reported separately from detection).
 

@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.3.1
+- The GitHub Action is now named `secagent PR scan` (Marketplace naming rules; `uses: siddharthhq/secagent@...` is unchanged), and the README
+  pins it to a release instead of `master`.
+
 ## 0.3.0
 - New attacks: JWT auth bypass (`alg: none` forgery), stored XSS (write/read route pairing), SSRF (proof against the sandbox's own health
   endpoint), boolean-based blind SQLi on SQLite, a login-bypass SQLi heuristic (still misses some real apps, see README Limits).

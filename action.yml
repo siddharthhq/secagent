@@ -1,4 +1,4 @@
-name: secagent
+name: secagent PR scan
 description: Prove web vulnerabilities in a sandbox on every pull request. Needs no API key.
 branding: {icon: shield, color: red}
 inputs:

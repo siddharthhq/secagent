@@ -1,7 +1,7 @@
 # STATE.md: where the project stands
 
 Last updated: 2026-12-22. Update this file whenever you finish or start something. Backlog is in `TODO.md`, rules in `AGENTS.md`.
-Release: **0.3.0** tagged, public at github.com/siddharthhq/secagent (MIT), CI green (Ubuntu, Python 3.10 and 3.12, includes Docker tests).
+Release: **0.3.1** tagged, `master` protected against deletion and force-push, Action renamed `secagent PR scan` for the Marketplace (listing must be published by the owner), public at github.com/siddharthhq/secagent (MIT), CI green (Ubuntu, Python 3.10 and 3.12, includes Docker tests).
 Tests: 175 (`.venv/bin/pytest -q`, about 10 min with Docker; non-Docker tests take seconds). Benchmark: 22/23 known vulns, 0 false positives (re-run this session, see below).
 
 ## What it is

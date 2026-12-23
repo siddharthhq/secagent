@@ -1,5 +1,18 @@
 # Changelog
 
+## 0.4.0
+- New attack: admin data without login (`noauth`). An admin-named GET route that returns records to a request with no credentials is
+  reported. Report-only: secagent does not write a fix, because who counts as an admin is the owner's decision.
+- Static: human-chosen passwords (`password='...'`, `DB_PASSWORD`, `config["SECRET_KEY"]`, quoted keys) are now found; they were missed for
+  being too short or regular. Short secrets show only their first character in a finding.
+- Static: possible stored XSS in page scripts, when fetched fields reach `innerHTML` unescaped through a template literal.
+- Linked repos now get the checks that need no sandbox too (secrets, code, Dockerfile, dependencies): once per commit on the default branch,
+  and on the changed lines of a watched pull request. Results are in `reports/<repo>/static.md` and `static-pr<N>.md`; they are not auto-fixed.
+- Fix: code rules no longer flag documentation files, or a `yaml.load` whose safe `Loader=` is on a later line.
+- Fix: SSRF false positives on routes that only store their input. The two compared URLs had different lengths, so a 20-character column
+  gave different answers; they now match in length and path, and a repeat request rules out state changes.
+- Fix: the Action's pull request comment no longer says that static findings were reproduced in the sandbox.
+
 ## 0.3.1
 - The GitHub Action is now named `secagent PR scan` (Marketplace naming rules; `uses: siddharthhq/secagent@...` is unchanged), and the README
   pins it to a release instead of `master`.

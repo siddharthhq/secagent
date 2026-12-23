@@ -20,6 +20,9 @@ KNOWN = [
      re.compile(r"(?i)\b(?:postgres(?:ql)?|mysql|mongodb(?:\+srv)?|redis|amqp)://[^:/\s@]+:([^@\s]+)@")),
 ]
 GENERIC = re.compile(r"""(?i)\b(?:secret|passwd|password|api[_-]?key|token|auth)\w*\s*[:=]\s*["']([^"'\s]{10,})["']""")
+# People pick passwords that are too short or regular for GENERIC's entropy bar, so a password-named key only needs a
+# letter+digit value of 8 or more. The name may have a prefix (DB_PASSWORD) or be a quoted key (config["SECRET_KEY"]).
+PASSWORD = re.compile(r"""(?i)(?:password|passwd|pwd|secret_key)["']?\]?\s*[:=]\s*["'](?!/|https?:)(?=[^"']*[a-z])(?=[^"']*\d)([^"'\s]{8,})["']""")
 PLACEHOLDER = re.compile(r"(?i)example|changeme|change_me|your[_-]|xxxx|placeholder|dummy|sample|<|\$\{|\{\{|test|secret|password")
 
 
@@ -28,7 +31,7 @@ def _entropy(s: str) -> float:
 
 
 def _mask(v: str) -> str:
-    return v[:4] + "…" + f"({len(v)} chars)"
+    return v[:4 if len(v) >= 20 else 1] + "…" + f"({len(v)} chars)"
 
 
 def find_in_line(line: str):
@@ -43,7 +46,9 @@ def find_in_line(line: str):
             start, end = m.span(1) if rx.groups else m.span(0)
             yield rule, label, start, end
     g = GENERIC.search(line)
-    if g and not PLACEHOLDER.search(g.group(1)) and _entropy(g.group(1)) >= 3.5:
+    if not g or _entropy(g.group(1)) < 3.5:
+        g = PASSWORD.search(line)
+    if g and not PLACEHOLDER.search(g.group(1)):
         yield "hardcoded-secret", "Hard-coded credential", g.start(1), g.end(1)
 
 

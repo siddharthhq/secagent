@@ -32,7 +32,7 @@ def test_second_scan_of_the_same_repo_is_refused(tmp_path, monkeypatch):
 def test_version_flag(capsys):
     with pytest.raises(SystemExit):
         cli.main(["--version"])
-    assert "secagent 0.3.1" in capsys.readouterr().out
+    assert "secagent 0.4.0" in capsys.readouterr().out
 
 
 def test_docker_hint_says_colima_start_when_colima_is_on_path_but_not_running(monkeypatch):

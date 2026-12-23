@@ -58,3 +58,13 @@ def test_static_findings_export_cleanly(tmp_path):
     s = export.sarif(found)["runs"][0]["results"]
     assert s and "confirmed in a sandbox" not in s[0]["message"]["text"]
     assert "Unpinned base image" in export.page(found)
+
+
+def test_human_chosen_passwords_are_found_without_flagging_lookalikes(tmp_path):
+    pw = "Rosebud" + "@1941"
+    (tmp_path / "app.py").write_text(
+        f"connect(password='{pw}')\nDB_PASSWORD = \"{pw}\"\napp.config['SECRET_KEY'] = '{pw}'\ncfg = {{\"password\": \"{pw}\"}}\n"
+        "reset_password = '/api/v1/reset'\npassword = 'Required'\npassword = os.environ['DB_PASS_1']\nPASSWORD = 'changeme1'\n")
+    got = secrets.scan(tmp_path)
+    assert [f["line"] for f in got] == [1, 2, 3, 4]
+    assert "Rose" not in json.dumps(got)  # a short password shows only its first character

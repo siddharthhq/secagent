@@ -28,7 +28,7 @@ def linked(tmp_path, monkeypatch):
 def test_initial_then_idle_then_incremental(linked):
     say = lambda *_: None
     assert daemon.tick_repo("demo", fix_model(), say) == "initial"
-    assert len(list((store.home() / "reports" / "demo").glob("*.md"))) == 1
+    assert len(list((store.home() / "reports" / "demo").glob("[0-9a-f]*.md"))) == 1
 
     # nothing new upstream: no model call (complete=None would crash if used)
     assert daemon.tick_repo("demo", None, say) == "idle"

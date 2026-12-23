@@ -39,7 +39,7 @@ def test_scan_publishes_once(tmp_path, monkeypatch):
 
     monkeypatch.setattr(llm, "complete", make_model())
     cli.main(["scan", "demo"])
-    reports = list((tmp_path / "home" / "reports" / "demo").glob("*.md"))
+    reports = list((tmp_path / "home" / "reports" / "demo").glob("[0-9a-f]*.md"))
     assert len(reports) == 1 and "SQL injection" in reports[0].read_text()
 
     clone = Path(store.get_repo("demo")["path"])
@@ -49,4 +49,4 @@ def test_scan_publishes_once(tmp_path, monkeypatch):
 
     monkeypatch.setattr(llm, "complete", make_model())
     cli.main(["scan", "demo"])  # same finding again -> deduped
-    assert len(list((tmp_path / "home" / "reports" / "demo").glob("*.md"))) == 1
+    assert len(list((tmp_path / "home" / "reports" / "demo").glob("[0-9a-f]*.md"))) == 1

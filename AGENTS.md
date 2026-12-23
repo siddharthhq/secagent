@@ -1,6 +1,6 @@
 # AGENTS.md: read this first (any model or agent working on this repo)
 
-Read this file, then `STATE.md` (what is done and what is next), then `TODO.md` (full backlog). Update `STATE.md`
+Read this file, then `STATE.md` (where things stand). Read `TODO.md` (backlog) when choosing what to work on next. Update `STATE.md`
 whenever you finish or start something, so the next model is not guessing.
 
 ## What this project is
@@ -13,29 +13,8 @@ pays nothing for hosting. It is a proof of concept.
 Detection and proof are deterministic code (`loop.run(confirm=...)`). The model is used only to write the patch.
 Do not turn it into "paste the code into an LLM and ask for bugs".
 
-## Layout (`~/secagent/`)
-```
-secagent/cli.py            commands: link, unlink, scan, status, daemon, probe, report, doctor
-secagent/doctor.py         readiness checks (never prints key values)
-secagent/store.py          SQLite state, per-repo scan lock (Busy), findings(); SECAGENT_HOME overrides ~/.secagent
-secagent/github.py         git/gh helpers: clone (option-injection safe), fetch, worktrees, changed lines, is_private, PR listing, draft PR
-secagent/routes.py         route + param extraction (Flask, FastAPI via ast; Express via regex) + name-based call graph; drops routes not starting with "/"
-secagent/scan.py           _targets, probe_path (stateless, no model), full_scan (checklist, model only for candidates), allowed_providers (privacy)
-secagent/static/           secrets.py (masked), iac.py (Dockerfile rules), deps.py (OSV); finding() shape shared with probes
-secagent/export.py         SARIF 2.1.0 + HTML from finding dicts
-secagent/daemon.py         polling loop: first attach, merges by SHA, PRs, regression replay
-secagent/service.py        launchd plist install/uninstall (macOS only so far)
-secagent/auth.py           login flow from .secagent.yml `auth:`
-secagent/runner/detect.py  RunSpec from .secagent.yml + Dockerfile (generated Dockerfile for plain Flask apps); Unsupported with a reason
-secagent/runner/sandbox.py build, run (internal network, socat proxy, no egress), reset, teardown
-secagent/playbooks/        sqli, cmdi, xss, idor, pathtrav, redirect; each: NAME, LABEL, PAYLOADS, make_exploit, probe, replay
-secagent/playbooks/base.py send() (query/form/json/path), session auth, re-login on 401, slower() timing proof
-secagent/agent/llm.py      provider chain + complete(messages, tools, allowed=...)
-secagent/agent/{loop,tools,gate,report}.py   bounded loop, tools, patch gate (+sink warning), report/branch writer
-action.yml                 composite GitHub Action (probe + SARIF + comment)
-benchmarks/                apps.yml ground truth (pinned commits) + run.py
-tests/                     pytest; tests/fixtures/{vulnapp,sqlionly,expressapp,fastapiapp} are deliberately vulnerable, test-only
-```
+## Layout
+`secagent/` is small: list it to find a module. A one-line purpose for each file is in `docs/HISTORY.md`.
 
 ## Commands
 ```
@@ -65,6 +44,7 @@ Docker runs through Colima (`colima start --cpu 2 --memory 3`). Python venv is `
 - Use throwaway test accounts in `.secagent.yml` `auth:`, never real credentials.
 
 ## Conventions
+- When delegating, use the specialists in `.claude/agents/` (most run on cheaper models) before a general-purpose agent.
 - Keep it small. Prefer extending an existing module over adding a new one. No new dependency for a few lines
   (current deps: httpx, pyyaml, plus `anthropic` only used lazily when a key exists).
 - A deliberate shortcut gets a comment: `shortcut: <the limit>, <when to upgrade>`. `grep -rn "shortcut:"` lists them.

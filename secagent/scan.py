@@ -9,9 +9,9 @@ import subprocess
 import uuid
 from pathlib import Path
 
-from . import github, routes, store
+from . import github, routes, static, store
 from .agent import llm, loop, report
-from .playbooks import REGISTRY
+from .playbooks import REGISTRY, noauth
 from .playbooks.base import SEND_METHODS
 from .runner import detect, sandbox
 
@@ -36,6 +36,7 @@ def full_scan(name: str, complete=llm.complete, max_fixes: int = MAX_FIXES_PER_R
     path = str(checkout) if is_pr else r["path"]
     sha = sha or github.head_sha(path)
     name_main, name = name, (key or name)
+    _static_checks(name_main, path, sha, files if is_pr else None, pr, log)  # first: works even if the app cannot run
 
     if enumerate_routes:
         items = [t[:6] for t in _targets(path, files)]
@@ -65,7 +66,9 @@ def full_scan(name: str, complete=llm.complete, max_fixes: int = MAX_FIXES_PER_R
     todo = []
     for it in store.items_with_status(name, sha, "candidate"):
         fp = report.fingerprint({"playbook": it["playbook"], "route": it["route"], "param": it["param"]})
-        if fp in known:  # already reported; do not spend the model on it again every commit
+        if it["playbook"] == "noauth":
+            _report_only(name, sha, it, log)
+        elif fp in known:  # already reported; do not spend the model on it again every commit
             store.mark_item(name, sha, it["route"], it["param"], it["playbook"], "known", known[fp])
         else:
             todo.append(it)
@@ -117,6 +120,8 @@ def _targets(path, files=None) -> list[tuple]:
         if method is None or not _touched(x, files):
             continue
         items.append((x["route"], "_jwt", "jwt", method, "query", "{}", x["file"], x["lines"][0]))
+        if "GET" in x["methods"] and noauth.ADMIN_ROUTE.search(x["route"]):
+            items.append((x["route"], "_noauth", "noauth", "GET", "query", "{}", x["file"], x["lines"][0]))
         for p in x["params"]:
             loc = x["locations"].get(p, "query")
             others = json.dumps({q: "secagent" for q in x["params"] if q != p})
@@ -207,10 +212,11 @@ def probe_path(path, log=print) -> list[dict]:
                 if mod.probe(base, route, param, cfg, ctx) != "candidate":
                     continue
                 for pay in mod.PAYLOADS:
-                    r = mod.replay(base, mod.make_exploit(route, param, pay, "", cfg, ctx), cfg)
+                    exploit = mod.make_exploit(route, param, pay, "", cfg, ctx)
+                    r = mod.replay(base, exploit, cfg)
                     if r["exploited"]:
                         found.append({"playbook": pb, "label": mod.LABEL, "route": route, "param": param, "method": method,
-                                      "file": file, "line": line, "payload": str(pay) if pay else "(another user's object id)",
+                                      "file": file, "line": line, "payload": str(exploit["payload"] or "(none)") if pb != "idor" else "(another user's object id)",
                                       "proof": r["summary"]})
                         log(f"  FOUND {mod.LABEL}: {method} {route} ({param}) {file}:{line}")
                         break
@@ -282,6 +288,37 @@ def replay_stored(name: str, log=print) -> list[str]:
     finally:
         subprocess.run(["docker", "rmi", "-f", tag], capture_output=True)
     return regressions
+
+
+def _static_checks(name, path, sha, changed, pr, log):
+    """Secrets, code, Dockerfile and dependency checks, once per commit, into reports/<name>/static[-pr<N>].md. The default
+    branch is checked whole; a pull request only on the lines it changes."""
+    f = store.home() / "reports" / name / (f"static-pr{pr['number']}.md" if pr else "static.md")
+    old = f.read_text() if f.exists() else ""
+    if sha in old:
+        return
+    found = [x for x in static.scan(path)
+             if not isinstance(changed, dict) or any(a <= x["line"] <= b for a, b in changed.get(x["file"], []))]
+    lines = [f"- **{x['label']}** `{x['file']}:{x['line']}`: {x['proof']}" for x in found]
+    f.parent.mkdir(parents=True, exist_ok=True)
+    f.write_text(f"# Checks without the sandbox: {name} @ {sha}\n\nNot auto-fixed; review each one.\n\n" + ("\n".join(lines) or "Nothing found.") + "\n")
+    for x, line in zip(found, lines):
+        if line not in old:
+            log(f"  FOUND {x['label']}: {x['file']}:{x['line']}")
+    if found:
+        log(f"  {len(found)} finding(s) for your review: {f}")
+
+
+def _report_only(name, sha, it, log):
+    """A proved bug whose fix is the owner's decision: write it down, never spend the model on it."""
+    d = store.home() / "reports" / name
+    d.mkdir(parents=True, exist_ok=True)
+    f = d / f"{report.fingerprint(it)}.md"
+    f.write_text(f"# Security finding: {REGISTRY[it['playbook']].LABEL} in `{it['route']}` ({name} @ {sha[:8]})\n\n"
+                 "**Status:** proved, not fixed. The sandboxed app returned records to a request with no credentials.\n\n"
+                 "secagent does not patch this: you decide who may see it. Check the login on the server, not only in the page.\n")
+    store.mark_item(name, sha, it["route"], it["param"], it["playbook"], "needs_review", str(f))
+    log(f"  {it['route']}: {REGISTRY[it['playbook']].LABEL}, needs your review: {f}")
 
 
 def _save_transcript(name, it, res):

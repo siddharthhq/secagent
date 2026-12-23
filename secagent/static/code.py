@@ -7,6 +7,7 @@ from . import finding
 
 SKIP_DIRS = {".git", "node_modules", ".venv", "venv", "__pycache__", "dist", "build", ".tox"}
 MAX_BYTES = 500_000
+DOCS = {".md", ".rst", ".txt", ".adoc"}  # prose that mentions a risky call is not a risky call
 
 # Matches `app.run(..., debug=True, ...)`, `app.debug = True`, Flask's `app.config["DEBUG"] = True`,
 # and a bare module-level `DEBUG = True` (Django settings.py, or Flask config read at import time).
@@ -36,12 +37,43 @@ LITERAL_ARG_RE = re.compile(r"""^[rb]{0,2}['"]""")
 # instantiate arbitrary Python objects. yaml.safe_load(...) is a different call name and is never
 # matched here, so it is never flagged.
 YAML_LOAD_RE = re.compile(r"\byaml\.load\s*\(")
-SAFE_LOADER_RE = re.compile(r"(?i)Loader\s*=\s*yaml\.C?SafeLoader\b")
+SAFE_LOADER_RE = re.compile(r"(?i)Loader\s*=\s*(?:yaml\.)?C?SafeLoader\b")
 
 # Wildcard CORS is only a problem when credentialed requests are also allowed; a wildcard origin
 # alone (the common, safe case) is not flagged, only the combination within the same file.
 CORS_WILDCARD_RE = re.compile(r"""(?i)Access-Control-Allow-Origin["']?\s*[:=]\s*["']?\*|["']?origins["']?\s*[:=]\s*["']\*["']""")
 CORS_CREDENTIALS_RE = re.compile(r"""(?i)Access-Control-Allow-Credentials["']?\s*[:=]\s*["']?true\b|supports_credentials\s*=\s*True\b""")
+
+
+# Page scripts that build HTML from fetched records: `${u.name}` in a template literal that ends up in innerHTML runs any
+# HTML in that field. Only plain property reads count: a call such as `${escapeHtml(u.name)}` or `${x.toFixed(2)}` is
+# assumed to clean the value, and ids/counts are skipped as numeric.
+# shortcut: template literals only, no string concatenation and no nested backticks; use a JS parser if real repos need it
+HTML_SINK_RE = re.compile(r"(?:\.(?:inner|outer)HTML\s*\+?=(?!=)|\.insertAdjacentHTML\([^,]+,|\bdocument\.write\()\s*(`[^`]*`|[A-Za-z_$][\w$]*)")
+FETCH_RE = re.compile(r"\bfetch\s*\(|\baxios\b|XMLHttpRequest|\$\.(?:get|ajax|getJSON)\b")
+INTERPOLATION_RE = re.compile(r"\$\{([^{}]*)\}")
+FIELD_RE = re.compile(r"\b[A-Za-z_$][\w$]*\.([A-Za-z_]\w*)")
+NUMERIC_FIELD_RE = re.compile(r"(?i)(?:^|_)id$|Id$|^(?:length|count|index|total|level)$")
+SCRIPT_SUFFIXES = {".js", ".jsx", ".ts", ".tsx", ".html", ".vue"}
+
+
+def _unescaped_html(rel, text) -> list[dict]:
+    if Path(rel).suffix not in SCRIPT_SUFFIXES or rel.endswith(".min.js") or not FETCH_RE.search(text):
+        return []
+    out = []
+    for m in HTML_SINK_RE.finditer(text):
+        html = m.group(1)
+        if not html.startswith("`"):  # a variable: read the template literals added to it since its last declaration
+            name = re.escape(html)
+            decls = [d.start() for d in re.finditer(rf"\b(?:let|const|var)\s+{name}\b", text[:m.start()])]
+            html = "".join(re.findall(rf"(?<![\w$.]){name}\s*\+?=\s*(`[^`]*`)", text[decls[-1]:m.start()])) if decls else ""
+        fields = {f for expr in INTERPOLATION_RE.findall(html) if not re.search(r"\w\s*\(", expr)
+                  for f in FIELD_RE.findall(expr) if not NUMERIC_FIELD_RE.search(f)}
+        if fields:
+            out.append(finding("unescaped-html", "Possible stored XSS: data put into the page as HTML", rel, text.count("\n", 0, m.start()) + 1,
+                               f"Unescaped field(s) {', '.join(sorted(fields))} are inserted as HTML. If a user can set one, their script "
+                               "runs in the viewer's browser. Use textContent or escape the value. Not proved: secagent runs no browser."))
+    return out
 
 
 def _debug_mode(rel, lines) -> list[dict]:
@@ -69,6 +101,16 @@ def _weak_password_hash(rel, lines) -> list[dict]:
     return out
 
 
+def _call(lines, n, start) -> str:
+    """Text of the call that starts on line n (1-based) at column `start`, up to its closing bracket, at most 20 lines on."""
+    text, depth = "\n".join([lines[n - 1][start:], *lines[n:n + 20]]), 0
+    for i, ch in enumerate(text):
+        depth += (ch == "(") - (ch == ")")
+        if ch == ")" and depth == 0:
+            return text[:i + 1]
+    return text
+
+
 def _unsafe_deserialization(rel, lines) -> list[dict]:
     out = []
     for n, line in enumerate(lines, 1):
@@ -77,7 +119,8 @@ def _unsafe_deserialization(rel, lines) -> list[dict]:
             out.append(finding("unsafe-pickle-load", "Unsafe deserialization with pickle", rel, n,
                                "pickle.load/loads executes arbitrary code embedded in the data; never unpickle "
                                "anything that did not come from a source you fully trust."))
-        if YAML_LOAD_RE.search(line) and not SAFE_LOADER_RE.search(line):
+        y = YAML_LOAD_RE.search(line)
+        if y and not SAFE_LOADER_RE.search(_call(lines, n, y.start())):
             out.append(finding("unsafe-yaml-load", "yaml.load without a safe Loader", rel, n,
                                "PyYAML's default loader can construct arbitrary Python objects from the document; "
                                "pass Loader=yaml.SafeLoader or use yaml.safe_load instead."))
@@ -97,7 +140,7 @@ def _cors_wildcard_with_credentials(rel, lines) -> list[dict]:
 def scan(path) -> list[dict]:
     out = []
     for f in sorted(Path(path).rglob("*")):
-        if not f.is_file() or SKIP_DIRS & set(f.relative_to(path).parts) or f.stat().st_size > MAX_BYTES:
+        if not f.is_file() or f.suffix.lower() in DOCS or SKIP_DIRS & set(f.relative_to(path).parts) or f.stat().st_size > MAX_BYTES:
             continue
         try:
             text = f.read_text()
@@ -108,4 +151,5 @@ def scan(path) -> list[dict]:
         out += _weak_password_hash(rel, lines)
         out += _unsafe_deserialization(rel, lines)
         out += _cors_wildcard_with_credentials(rel, lines)
+        out += _unescaped_html(rel, text)
     return out

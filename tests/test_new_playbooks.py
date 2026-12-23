@@ -78,7 +78,7 @@ def test_ssrf_legit_value_is_an_ip_literal_not_a_hostname():
     import secagent.playbooks.ssrf as ssrf
     import ipaddress
     from urllib.parse import urlparse
-    for url in (ssrf.LEGIT, ssrf.UNREACHABLE):
+    for url in (ssrf.LEGIT, ssrf._closed("http://127.0.0.1:8000/health")):
         host = urlparse(url).hostname
         ipaddress.ip_address(host)  # raises ValueError if it's a hostname needing DNS, not an IP literal
 

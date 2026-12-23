@@ -37,7 +37,7 @@ runs:
       shell: bash
       env: {GH_TOKEN: "${{ github.token }}"}
       run: |
-        { echo "### secagent"; echo; echo '```'; cat "$RUNNER_TEMP/secagent.txt"; echo '```'; echo; echo "Each finding was reproduced against the app in an isolated sandbox. Full report: the \`secagent-report\` artifact of this run."; } > "$RUNNER_TEMP/comment.md"
+        { echo "### secagent"; echo; echo '```'; cat "$RUNNER_TEMP/secagent.txt"; echo '```'; echo; echo "Web attack findings were reproduced against the app in an isolated sandbox. Secret, code, Dockerfile and dependency findings come from reading the files. Full report: the \`secagent-report\` artifact of this run."; } > "$RUNNER_TEMP/comment.md"
         gh pr comment "${{ github.event.pull_request.number }}" --body-file "$RUNNER_TEMP/comment.md" || true
     - name: Fail on findings
       if: ${{ inputs.fail-on-findings == 'true' && steps.scan.outputs.exit != '0' }}

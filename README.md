@@ -4,7 +4,7 @@ A background agent that attacks your app in a sandbox, proves a vulnerability, w
 same attack to confirm the fix, and hands you a report plus a fix branch. It runs on your machine, so
 there is no server to pay for. You bring your own model keys.
 
-Status: alpha (0.3.1). It works end to end on the apps it has been tested on, but read **Limits** and review every patch.
+Status: alpha (0.4.0). It works end to end on the apps it has been tested on, but read **Limits** and review every patch.
 Project notes: `STATE.md` (current status), `TODO.md` (backlog), `AGENTS.md` (rules for contributors and coding agents), `SECURITY.md`.
 
 ## How it works
@@ -19,8 +19,10 @@ Project notes: `STATE.md` (current status), `TODO.md` (backlog), `AGENTS.md` (ru
 6. **Keeps watching** (daemon): new merges are scanned (only routes whose code changed), every past exploit
    is replayed with no model to catch regressions, and with `--watch-prs` open PRs are scanned too.
 
-Attacks: SQL injection, command injection, reflected XSS, stored XSS, SSRF, path traversal, open redirect, JWT auth bypass (`alg: none` forgery), IDOR (needs two test accounts, see below).
-Besides web attacks, a static layer (no sandbox, no model) flags committed secrets, risky Dockerfile lines and known-vulnerable dependencies (OSV). SQL and command injection are
+Attacks: SQL injection, command injection, reflected XSS, stored XSS, SSRF, path traversal, open redirect, JWT auth bypass (`alg: none` forgery), IDOR (needs two test accounts, see below),
+admin data without login (reported, not auto-fixed).
+Besides web attacks, a static layer (no sandbox, no model) flags committed secrets, fetched data put into `innerHTML` unescaped, risky Dockerfile lines and known-vulnerable dependencies (OSV; this sends package names and versions to osv.dev, nothing else). Linked repos get these checks once
+per commit, and watched pull requests on the lines they change: see `reports/<repo>/static.md` in `~/.secagent`. SQL and command injection are
 also found blind, by timing (`sleep 3`), when the app prints nothing back (SQLi timing needs MySQL or Postgres).
 
 ## What it looks like
@@ -83,7 +85,7 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      - uses: siddharthhq/secagent@v0.3.1        # input fail-on-findings: "true" to fail the job
+      - uses: siddharthhq/secagent@v0.4.0        # input fail-on-findings: "true" to fail the job
 ```
 Code-scanning upload needs code scanning enabled on the repo (free for public repos). `secagent report <name> --html out.html` exports a linked repo's fixed findings.
 

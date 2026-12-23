@@ -6,8 +6,7 @@ Plan context: portfolio/demo + real users, local zero-cost tool (see STATE.md "D
 ## 1. Next up (no model quota needed)
 - [ ] **Login-bypass SQLi still misses real apps.** The sibling-field-injection heuristic (`playbooks/sqli.py::_login_bypass`) catches the fixture's own comment-stripped/precedence cases but still misses `AntonyNRM/vulnerable-flask-app`'s `/login` (answers 401 either way) in the benchmark. Needs investigation against that specific app's actual form-field extraction before trying another heuristic.
 - [ ] **Docker Compose repos.** Extend the no-egress network to several containers; state reset must cover the DB container. `runner/sandbox.py`, `runner/detect.py`.
-- [ ] **More static rules:** missing auth on admin-looking routes, missing security headers, `eval`, SSTI patterns. (CORS-wildcard-with-credentials, debug-mode-on, weak md5/sha1 password hashing, and unsafe pickle/yaml.load are done — `secagent/static/code.py`.)
-- [ ] Fix `unsafe-yaml-load`'s same-line-only `Loader=` check (`secagent/static/code.py`): a `yaml.load(...)` call wrapped across multiple lines is a false positive today.
+- [ ] **More static rules:** missing security headers, `eval`, SSTI patterns. (CORS-wildcard-with-credentials, debug-mode-on, weak md5/sha1 password hashing, and unsafe pickle/yaml.load are done — `secagent/static/code.py`.)
 - [ ] **Dependency-bump fix PRs** (no model): rewrite the pin in requirements.txt/package.json to a fixed version OSV reports, draft PR.
 - [ ] Import-aware call graph; Express/Django handler call graph.
 - [ ] Token refresh and multi-step logins (CSRF, OAuth) in `auth.py`; discover login routes without config.

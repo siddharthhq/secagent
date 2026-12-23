@@ -66,4 +66,4 @@ def test_scan_resumes_after_budget_runs_out(tmp_path, monkeypatch):
     # run 3: nothing left, and the model is never called.
     out = scan.full_scan("demo", complete=None, log=lambda *_: None)
     assert out["fixed"] == 0 and out["waiting"] == 0
-    assert len(list((tmp_path / "home" / "reports" / "demo").glob("*.md"))) == 1
+    assert len(list((tmp_path / "home" / "reports" / "demo").glob("[0-9a-f]*.md"))) == 1

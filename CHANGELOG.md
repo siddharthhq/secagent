@@ -1,5 +1,8 @@
 # Changelog
 
+## Unreleased
+- The Action and CI use current versions of the GitHub actions they depend on (the old ones ran on the deprecated Node 20 and CodeQL v3).
+
 ## 0.4.0
 - New attack: admin data without login (`noauth`). An admin-named GET route that returns records to a request with no credentials is
   reported. Report-only: secagent does not write a fix, because who counts as an admin is the owner's decision.

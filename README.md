@@ -4,7 +4,7 @@ A background agent that attacks your app in a sandbox, proves a vulnerability, w
 same attack to confirm the fix, and hands you a report plus a fix branch. It runs on your machine, so
 there is no server to pay for. You bring your own model keys.
 
-Status: alpha (0.4.0). It works end to end on the apps it has been tested on, but read **Limits** and review every patch.
+Status: alpha (0.5.0). It works end to end on the apps it has been tested on, but read **Limits** and review every patch.
 Project notes: `STATE.md` (current status), `TODO.md` (backlog), `AGENTS.md` (rules for contributors and coding agents), `SECURITY.md`.
 
 ## Accuracy
@@ -102,7 +102,7 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      - uses: siddharthhq/secagent@v0.4.0        # input fail-on-findings: "true" to fail the job
+      - uses: siddharthhq/secagent@v0.5.0        # input fail-on-findings: "true" to fail the job
 ```
 Code-scanning upload needs code scanning enabled on the repo (free for public repos). `secagent report <name> --html out.html` exports a linked repo's fixed findings.
 

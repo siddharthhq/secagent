@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.5.0
 - `secagent setup`: asks for your own AI key with hidden input and saves it only on your computer. `link` and `scan` offer it when there is no key
   (only in a terminal, never in the background service or CI).
 - OpenAI, and any service with an OpenAI-compatible API, can now write fixes (`OPENAI_API_KEY`, `OPENAI_MODEL`, optional `OPENAI_BASE_URL`).

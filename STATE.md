@@ -1,7 +1,7 @@
 # STATE.md: where the project stands
 
 Last updated: 2026-12-23. Update this file whenever you finish or start something. Backlog is in `TODO.md`, rules in `AGENTS.md`.
-Release: **0.4.0**, `master` protected against deletion and force-push, Action renamed `secagent PR scan` for the Marketplace (listing must be published by the owner), public at github.com/siddharthhq/secagent (MIT), CI green (Ubuntu, Python 3.10 and 3.12, includes Docker tests).
+Release: **0.5.0**, `master` protected against deletion and force-push, Action renamed `secagent PR scan` for the Marketplace (listing must be published by the owner), public at github.com/siddharthhq/secagent (MIT), CI green (Ubuntu, Python 3.10 and 3.12, includes Docker tests).
 Tests: 212 (`.venv/bin/pytest -q`, about 22 min with Docker; non-Docker tests take seconds). Benchmark on the 0.4.0 detection code: 22/23 known vulns, 0 false positives, 0 unlisted.
 
 ## What it is
@@ -24,7 +24,7 @@ Feature by feature, with the reasons behind each choice: `docs/HISTORY.md`. Add 
 - Benchmark re-run end-to-end this session (own-fixture, AntonyNRM, we45, express-fixture, fastapi-fixture, clean-app): 22/23, 0 false positives.
 
 ## Not verified / known weak spots
-- `secagent setup` and the first-run prompt were driven in a real terminal with a fake key. OpenAI and OpenAI-compatible services are only unit-tested (no live call). Not in the 0.4.0 release.
+- `secagent setup` and the first-run prompt were driven in a real terminal with a fake key. OpenAI and OpenAI-compatible services are only unit-tested (no live call).
 - 0.4.0: `noauth` found 3 records without login on one real Flask app, scanned locally. The compared SSRF probe was clean on that app's 15 targets before the echo guard was restored; not re-run there since. `unescaped-html` was never confirmed in a browser. Static checks for linked repos (`static.md`, `static-pr<N>.md`) have tests but have not run on a real watched PR.
 - Django route extraction, OpenAPI/Swagger import, and the 4 new static rules are fixture-tested only; none of the real third-party benchmark apps happen to use Django, a committed OpenAPI spec, or trip the new static rules, so none of this has been exercised against a real-world repo.
 - The gate's new sink-deletion rejection is unit-tested (`tests/test_gate_sinks.py`) but has not been exercised through a real end-to-end model fix on a real vulnerability yet.

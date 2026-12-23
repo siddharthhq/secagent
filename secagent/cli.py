@@ -11,6 +11,45 @@ from . import __version__, github, store
 NAME_OK = re.compile(r"[A-Za-z0-9][A-Za-z0-9._-]{0,63}")
 
 
+def cmd_setup(a):
+    """Ask for the user's own model key and save it. The key is typed hidden and never printed."""
+    import getpass
+    import importlib.util
+    from .agent import llm
+
+    if not sys.stdin.isatty():
+        sys.exit("secagent setup needs a terminal")
+    print("secagent uses your own AI key to write fixes. It is saved only on this computer. Which service is it for?")
+    for i, (label, _) in enumerate(llm.SETUP, 1):
+        print(f"  {i}. {label}")
+    pick = input(f"Number (1-{len(llm.SETUP)}, Enter to skip): ").strip()
+    if not pick:
+        print("skipped; add a key any time with: secagent setup")
+        return
+    if pick not in [str(i) for i in range(1, len(llm.SETUP) + 1)]:
+        sys.exit("not one of the numbers above; nothing saved")
+    name, new = llm.SETUP[int(pick) - 1][1], {}
+    if name == "OPENAI_API_KEY":
+        new["OPENAI_BASE_URL"] = input("API address (Enter for https://api.openai.com/v1): ").strip() or "https://api.openai.com/v1"
+        if not re.match(r"https://|http://(localhost|127\.0\.0\.1)[:/]", new["OPENAI_BASE_URL"]):  # a key must not travel unencrypted
+            sys.exit("the address must start with https://; nothing saved")
+        new["OPENAI_MODEL"] = input("Model name: ").strip()
+    new[name] = getpass.getpass("Paste your key (it stays hidden): ").strip()
+    if not all(re.fullmatch(r"[!-~]+", v) for v in new.values()):
+        sys.exit("empty, or contains spaces; nothing saved")
+    llm.save_keys(new)
+    print(f"saved to {store.home() / 'keys.env'}")
+    if name == "ANTHROPIC_API_KEY" and not importlib.util.find_spec("anthropic"):
+        print("one more step for Claude: pipx inject secagent anthropic")
+
+
+def _ask_for_key():
+    """First use in a terminal without any key: offer setup. Never blocks the service, CI or a pipe."""
+    from .agent import llm
+    if sys.stdin.isatty() and not llm.providers(llm.load_keys()):
+        cmd_setup(None)
+
+
 def cmd_link(a):
     name = a.name or github.repo_name(a.source)
     if not NAME_OK.fullmatch(name) or ".." in name:  # the name becomes a folder that link may delete and recreate
@@ -28,6 +67,7 @@ def cmd_link(a):
         sys.exit("--open-prs / --watch-prs need a github.com source")
     store.add_repo(name, a.source, dest, github.default_branch(dest), sha, a.open_prs, a.watch_prs)
     print(f"linked {name} @ {sha[:8]}")
+    _ask_for_key()
 
 
 def cmd_unlink(a):
@@ -43,6 +83,7 @@ def cmd_scan(a):
     r = store.get_repo(a.name)
     if not r:
         sys.exit(f"not linked: {a.name}")
+    _ask_for_key()
     from . import scan
     from .agent import llm
     from .runner import detect, sandbox
@@ -134,6 +175,7 @@ def main(argv=None):
     p = argparse.ArgumentParser(prog="secagent")
     p.add_argument("--version", action="version", version=f"secagent {__version__}")
     sub = p.add_subparsers(dest="cmd", required=True)
+    s = sub.add_parser("setup", help="add your own AI key (hidden input, saved only on this computer)"); s.set_defaults(fn=cmd_setup)
     s = sub.add_parser("link"); s.add_argument("source"); s.add_argument("--name")
     s.add_argument("--open-prs", action="store_true", help="push fixes and open DRAFT PRs on GitHub")
     s.add_argument("--watch-prs", action="store_true", help="also scan open pull requests (with --open-prs, fixes are offered as draft PRs against the PR branch)")

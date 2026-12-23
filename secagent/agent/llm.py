@@ -3,7 +3,7 @@
 Canonical formats (OpenAI-style):
   messages: {"role": "system|user|assistant|tool", "content": str, "tool_calls": [...], "tool_call_id": str}
   tools:    {"name": str, "description": str, "parameters": <JSON schema>}
-Chain: Anthropic (if key) -> OpenRouter -> OpenCode Zen. A provider failure that another provider could fix
+Chain: every provider with a key, in the order of providers(). A provider failure that another provider could fix
 (429, 5xx, bad tool support, refusal, missing key) falls through; anything else surfaces.
 """
 import json
@@ -30,6 +30,28 @@ class Reply:
     model: str = ""
 
 
+SETUP = [  # what `secagent setup` offers: (label, key name)
+    ("Anthropic Claude (paid, best results): console.anthropic.com", "ANTHROPIC_API_KEY"),
+    ("Google Gemini (free tier): aistudio.google.com/apikey", "GEMINI_API_KEY"),
+    ("Groq (free tier): console.groq.com/keys", "GROQ_API_KEY"),
+    ("OpenRouter (free models): openrouter.ai/keys", "OPENROUTER_API_KEY"),
+    ("OpenCode Zen: opencode.ai", "OPENCODE_API_KEY"),
+    ("OpenAI, or any other service with an OpenAI-compatible API", "OPENAI_API_KEY"),
+]
+
+
+def save_keys(new: dict):
+    """Set these names in keys.env and keep every other line. The file is private (0600) before a key is written to it."""
+    f = store.home() / "keys.env"
+    old = f.read_text().splitlines() if f.exists() else []
+    lines = [x for x in old if x.split("=", 1)[0].strip() not in new] + [f"{k}={v}" for k, v in new.items()]
+    tmp = f.with_name("keys.env.tmp")
+    tmp.unlink(missing_ok=True)
+    with os.fdopen(os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600), "w") as h:
+        h.write("\n".join(lines) + "\n")
+    os.replace(tmp, f)
+
+
 def load_keys() -> dict:
     """keys.env first, real env vars override. Values are never logged."""
     keys = {}
@@ -40,7 +62,7 @@ def load_keys() -> dict:
                 k, v = line.split("=", 1)
                 keys[k.strip()] = v.strip().strip("\"'")
     for k in ("ANTHROPIC_API_KEY", "OPENROUTER_API_KEY", "OPENCODE_API_KEY", "GEMINI_API_KEY", "GROQ_API_KEY",
-              "ANTHROPIC_MODEL", "OPENROUTER_MODEL", "OPENCODE_MODEL", "GEMINI_MODEL", "GROQ_MODEL"):
+              "OPENAI_API_KEY", "OPENAI_BASE_URL", "OPENAI_MODEL", "ANTHROPIC_MODEL", "OPENROUTER_MODEL", "OPENCODE_MODEL", "GEMINI_MODEL", "GROQ_MODEL"):
         if os.environ.get(k):
             keys[k] = os.environ[k]
     return keys
@@ -63,7 +85,8 @@ def _to_openai(messages):
 
 
 def _openai_complete(name, base, key, model, messages, tools, max_tokens):
-    body = {"model": model, "messages": _to_openai(messages), "max_tokens": max_tokens}
+    limit = "max_completion_tokens" if "//api.openai.com" in base else "max_tokens"  # OpenAI's newer models reject max_tokens
+    body = {"model": model, "messages": _to_openai(messages), limit: max_tokens}
     if tools:
         body["tools"] = [{"type": "function", "function": t} for t in tools]
     try:
@@ -162,6 +185,10 @@ def providers(keys):
     if keys.get("ANTHROPIC_API_KEY"):
         m = keys.get("ANTHROPIC_MODEL", "claude-opus-5-6")
         out.append(("anthropic", lambda ms, ts, mt: _anthropic_complete(keys["ANTHROPIC_API_KEY"], m, ms, ts, max(mt, THINKING_ROOM))))
+    if keys.get("OPENAI_API_KEY") and keys.get("OPENAI_MODEL"):  # no default model: a stray OPENAI_API_KEY alone never sends code anywhere
+        out.append(("openai", lambda ms, ts, mt: _openai_complete(
+            "openai", keys.get("OPENAI_BASE_URL", "https://api.openai.com/v1").rstrip("/"), keys["OPENAI_API_KEY"],
+            keys["OPENAI_MODEL"], ms, ts, max(mt, THINKING_ROOM))))
     # shortcut: default model names are from memory, not verified; override with GEMINI_MODEL / GROQ_MODEL in keys.env
     for name, env, base, default in (("gemini", "GEMINI_API_KEY", "https://generativelanguage.googleapis.com/v1beta/openai", "gemini-flash-latest"),
                                      ("gemini-lite", "GEMINI_API_KEY", "https://generativelanguage.googleapis.com/v1beta/openai", "gemini-flash-lite-latest"),
@@ -202,4 +229,4 @@ def complete(messages, tools=None, max_tokens=2048, only=None, allowed=None) -> 
                     break
     store.record_usage(last or "none", False)
     raise RuntimeError("no provider could answer: " + "; ".join(errors) if errors else
-                       "no provider keys configured" if allowed is None else f"no configured provider is allowed here (allowed: {', '.join(allowed) or 'none'})")
+                       "no provider keys configured, run: secagent setup" if allowed is None else f"no configured provider is allowed here (allowed: {', '.join(allowed) or 'none'})")

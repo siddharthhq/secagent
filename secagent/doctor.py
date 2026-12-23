@@ -42,7 +42,7 @@ def checks() -> list[tuple[str, bool, str, bool]]:
         ("docker CLI", bool(shutil.which("docker")), "brew install colima docker (macOS) or install Docker Engine", True),
         ("docker daemon running", daemon_ok, _docker_daemon_hint(daemon_ok), True),
         ("a model key", bool(providers),
-         f"add a free key to {kf}, e.g. GEMINI_API_KEY=... (aistudio.google.com/apikey); no quotes", True),
+         "secagent setup (Google Gemini has a free tier)", True),
         ("keys.env is private (chmod 600)", not kf.exists() or (kf.stat().st_mode & 0o077) == 0, f"chmod 600 {kf}", False),
         ("gh CLI logged in (only for --open-prs / --watch-prs)", bool(shutil.which("gh")) and _ok(["gh", "auth", "status"]),
          "brew install gh && gh auth login", False),

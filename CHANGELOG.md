@@ -1,6 +1,9 @@
 # Changelog
 
 ## Unreleased
+- `secagent setup`: asks for your own AI key with hidden input and saves it only on your computer. `link` and `scan` offer it when there is no key
+  (only in a terminal, never in the background service or CI).
+- OpenAI, and any service with an OpenAI-compatible API, can now write fixes (`OPENAI_API_KEY`, `OPENAI_MODEL`, optional `OPENAI_BASE_URL`).
 - The Action and CI use current versions of the GitHub actions they depend on (the old ones ran on the deprecated Node 20 and CodeQL v3).
 
 ## 0.4.0

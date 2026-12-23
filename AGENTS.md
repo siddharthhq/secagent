@@ -29,7 +29,8 @@ cd ~/secagent
 Docker runs through Colima (`colima start --cpu 2 --memory 3`). Python venv is `.venv` (Python 3.15).
 
 ## Hard rules (do not break these)
-- **Never ask for, print, log or store API keys or tokens.** Keys live in `~/.secagent/keys.env` (chmod 600).
+- **Never ask for, print, log or store API keys or tokens.** Keys live in `~/.secagent/keys.env` (chmod 600). The one exception is the
+  product's own `secagent setup`, where the user types their key into a hidden prompt; an agent never runs it for them.
   Tell the user to edit that file themselves; do not run commands that echo it. Check key presence only.
 - **Never attack a live URL or any system the user does not own.** Attacks go only to the sandbox container.
 - **Never merge anything, never push to a default branch.** Fixes go to `secagent/fix-*` branches or draft PRs.

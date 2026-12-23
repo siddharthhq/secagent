@@ -7,6 +7,19 @@ there is no server to pay for. You bring your own model keys.
 Status: alpha (0.4.0). It works end to end on the apps it has been tested on, but read **Limits** and review every patch.
 Project notes: `STATE.md` (current status), `TODO.md` (backlog), `AGENTS.md` (rules for contributors and coding agents), `SECURITY.md`.
 
+## Accuracy
+**96% of known bugs found (22 of 23), with 0 false alarms**, measured on version 0.4.0 with `python benchmarks/run.py`.
+
+| Tested on | Known bugs found | False alarms |
+|---|---|---|
+| Third-party vulnerable apps (2 Flask apps) | 4 of 5 | 0 |
+| secagent's own vulnerable test apps (Flask, FastAPI, Express) | 18 of 18 | 0 |
+| A clean app with no bugs | nothing to find | 0 |
+
+This is a small benchmark, and most of it is secagent's own test apps, so expect a lower score on real projects. It measures finding bugs, not
+fixing them. The one miss is an SQL injection in a login form. A clean scan does not prove an app is secure.
+Per-app results: **Benchmark** below.
+
 ## How it works
 1. **Link** a repo (a GitHub URL or a local path). It is cloned to `~/.secagent/repos/`.
 2. **Full scan on first attach.** Routes and their parameters are read from source (query, form, JSON body,
@@ -41,12 +54,15 @@ Needs Python 3.10+, git, and Docker (on macOS use [Colima](https://github.com/ab
 ```
 pipx install "git+https://github.com/siddharthhq/secagent"      # or: pipx install secagent   (once it is on PyPI)
 pipx inject secagent anthropic                                  # only if you use an Anthropic key
+secagent setup                                                  # asks for your own AI key (hidden, saved only on your computer)
 secagent doctor                                                 # checks everything and says how to fix it
 ```
-Keys go in `~/.secagent/keys.env` (create it with `chmod 600`; no quotes, one per line; real environment variables override it).
+secagent ships with no keys: you use your own. `secagent setup` asks for one, and so do `link` and `scan` when there is none.
+Keys are stored in `~/.secagent/keys.env` (readable only by you). You can also edit it by hand: no quotes, one per line; real environment variables override it.
 You need at least one. Providers are tried in this order and it falls through on rate limits or errors:
 ```
 ANTHROPIC_API_KEY=       # paid, best results
+OPENAI_API_KEY=          # OpenAI or any OpenAI-compatible service; also needs OPENAI_MODEL= (and OPENAI_BASE_URL= if not OpenAI)
 GEMINI_API_KEY=          # free key: aistudio.google.com/apikey
 GROQ_API_KEY=            # free tier
 OPENROUTER_API_KEY=      # free models, about 50 requests/day
@@ -58,6 +74,7 @@ The default Claude model, `claude-opus-5-6`, requires 30-day data retention; und
 
 ## Use
 ```
+secagent setup                 # add your own AI key
 secagent link <github-url|path> [--open-prs] [--watch-prs]
 secagent scan <name> [--max-fixes 3]   # one scan now (resumes where it stopped)
 secagent status
@@ -90,7 +107,7 @@ jobs:
 Code-scanning upload needs code scanning enabled on the repo (free for public repos). `secagent report <name> --html out.html` exports a linked repo's fixed findings.
 
 ## Benchmark (detection, no model)
-`python benchmarks/run.py` (about 8 minutes, needs Docker). Apps are pinned to commits; ground truth is in `benchmarks/apps.yml`.
+`python benchmarks/run.py` (about 30 minutes, needs Docker). Apps are pinned to commits; ground truth is in `benchmarks/apps.yml`.
 
 | app | found / known | missed | false positives |
 |---|---|---|---|
